@@ -5,6 +5,7 @@ import {
   Camera,
   Image as ImageIcon,
   Send,
+  StopCircle,
   Loader2,
   DownloadCloud,
   ChevronDown,
@@ -323,6 +324,8 @@ export default function Home() {
   const engineRef = useRef<any>(null);
   const engineWorkerRef = useRef<Worker | null>(null);
   const visionWorkerRef = useRef<Worker | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const stoppedRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -581,6 +584,10 @@ export default function Home() {
       return;
     }
 
+    // Create abort controller for this request
+    abortControllerRef.current = new AbortController();
+    stoppedRef.current = false;
+
     setIsGenerating(true);
     let chatId = currentChatId;
 
@@ -623,6 +630,7 @@ export default function Home() {
           temperature: 0.7,
           stream: true,
         }),
+        signal: abortControllerRef.current.signal,
       });
 
       if (!response.ok || !response.body) {
@@ -638,6 +646,7 @@ export default function Home() {
       let buffer = "";
 
       while (true) {
+        if (stoppedRef.current) break;
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
@@ -669,6 +678,20 @@ export default function Home() {
         }
       }
 
+      // If stopped, save partial content and don't mark as complete
+      if (stoppedRef.current) {
+        if (fullReply.trim()) {
+          await db.messages.add({
+            chatId,
+            role: "assistant",
+            content: fullReply,
+            hasImage: false,
+          });
+          await db.chats.update(chatId, { updatedAt: Date.now() });
+        }
+        return;
+      }
+
       await db.messages.add({
         chatId,
         role: "assistant",
@@ -676,7 +699,9 @@ export default function Home() {
         hasImage: false,
       });
       await db.chats.update(chatId, { updatedAt: Date.now() });
-    } catch (error) {
+    } catch (error: any) {
+      // AbortError is expected when user stops - don't show error
+      if (error.name === "AbortError" || stoppedRef.current) return;
       console.error("Cloud generation error:", error);
       await db.messages.add({
         chatId,
@@ -687,7 +712,31 @@ export default function Home() {
     } finally {
       setIsGenerating(false);
       setStreamingContent("");
+      abortControllerRef.current = null;
     }
+  };
+
+  // 🛑 Stop current generation (local WebLLM or Cloud API)
+  const handleStopGeneration = () => {
+    stoppedRef.current = true;
+
+    // Stop cloud API fetch
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+
+    // Stop local WebLLM generation
+    if (engineRef.current) {
+      try {
+        engineRef.current.interruptGenerate();
+      } catch (e) {
+        console.error("Failed to interrupt local generation:", e);
+      }
+    }
+
+    setIsGenerating(false);
+    setStreamingContent("");
+    abortControllerRef.current = null;
   };
 
   const handleSend = async () => {
@@ -698,6 +747,9 @@ export default function Home() {
 
     if (!input.trim() && !selectedImage) return;
     if (!engineRef.current) return;
+
+    // Create abort tracking for this request
+    stoppedRef.current = false;
 
     setIsGenerating(true);
     ensureVisionWorker();
@@ -762,9 +814,24 @@ export default function Home() {
       setStreamingContent("");
 
       for await (const chunk of chunks) {
+        if (stoppedRef.current) break;
         const delta = chunk.choices[0]?.delta?.content || "";
         fullReply += delta;
         setStreamingContent(fullReply);
+      }
+
+      // If stopped, save partial content and don't mark as error
+      if (stoppedRef.current) {
+        if (fullReply.trim()) {
+          await db.messages.add({
+            chatId,
+            role: "assistant",
+            content: fullReply,
+            hasImage: false,
+          });
+          await db.chats.update(chatId, { updatedAt: Date.now() });
+        }
+        return;
       }
 
       await db.messages.add({
@@ -774,7 +841,9 @@ export default function Home() {
         hasImage: false,
       });
       await db.chats.update(chatId, { updatedAt: Date.now() });
-    } catch (error) {
+    } catch (error: any) {
+      // interruptGenerate() causes an exception - don't show error if stopped
+      if (stoppedRef.current) return;
       console.error("Generation error:", error);
       await db.messages.add({
         chatId,
@@ -1414,17 +1483,26 @@ export default function Home() {
                 className="flex-1 max-h-32 min-h-[44px] bg-transparent text-gray-100 placeholder-gray-500 px-2 py-3 focus:outline-none resize-none disabled:opacity-50"
               />
 
-              <button
-                onClick={handleSend}
-                disabled={
-                  (!input.trim() && !selectedImage) ||
-                  isGenerating ||
-                  (!engineRef.current && !(useCloudApi && activeApiConfig))
-                }
-                className="p-3 mb-0.5 mr-1 bg-gray-100 text-[#212121] rounded-full hover:bg-white disabled:opacity-50 transition-colors shadow-sm"
-              >
-                <Send size={18} className="ml-0.5" />
-              </button>
+              {isGenerating ? (
+                <button
+                  onClick={handleStopGeneration}
+                  className="p-3 mb-0.5 mr-1 bg-red-500/20 border border-red-500/30 text-red-400 hover:bg-red-500/30 hover:text-red-300 rounded-full transition-colors shadow-sm"
+                >
+                  <StopCircle size={18} className="ml-0.5" />
+                </button>
+              ) : (
+                <button
+                  onClick={handleSend}
+                  disabled={
+                    (!input.trim() && !selectedImage) ||
+                    isGenerating ||
+                    (!engineRef.current && !(useCloudApi && activeApiConfig))
+                  }
+                  className="p-3 mb-0.5 mr-1 bg-gray-100 text-[#212121] rounded-full hover:bg-white disabled:opacity-50 transition-colors shadow-sm"
+                >
+                  <Send size={18} className="ml-0.5" />
+                </button>
+              )}
             </div>
             <div className="text-center mt-3">
               <span className="text-[10px] text-gray-500">
