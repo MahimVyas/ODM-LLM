@@ -16,6 +16,11 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "ODM | On-Device Multimodal Engine",
   description: "Zero-latency, privacy-first multimodal intelligence running entirely on-device.",
+  icons: {
+    icon: [{ url: "/favicon.png", type: "image/png" }],
+    shortcut: "/favicon.ico",
+    apple: [{ url: "/favicon.png" }],
+  },
 };
 
 export default function RootLayout({
