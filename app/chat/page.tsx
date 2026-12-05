@@ -574,6 +574,61 @@ export default function Home() {
     });
   }, [messages, streamingContent, visionStatus]);
 
+  // 🚀 LOGIC: Scan Cache for installed models
+  // - If exactly 1 exists: Auto-initialize
+  // - If 0 or multiple exist: Automatically show the selection popup
+  const scanCacheAndInit = useCallback(async () => {
+    try {
+      if (!("caches" in window)) return;
+      const cacheNames = await caches.keys();
+      const webllmCaches = cacheNames.filter((name) =>
+        name.includes("webllm"),
+      );
+
+      let detected = new Set<string>();
+      for (const cName of webllmCaches) {
+        const cache = await caches.open(cName);
+        const reqs = await cache.keys();
+        for (const req of reqs) {
+          AVAILABLE_MODELS.forEach((m) => {
+            if (req.url.includes(m.id)) detected.add(m.id);
+          });
+        }
+      }
+
+      const installedArr = Array.from(detected);
+      setInstalledModels(installedArr);
+
+      // Check conditions for auto-start vs showing the popup
+      if (!engineRef.current && !isEngineLoading) {
+        if (installedArr.length === 1) {
+          // Exactly one model found: Boot it instantly!
+          setActiveModelId(installedArr[0]);
+          startEngine(installedArr[0]);
+        } else {
+          // 0 models or Multiple models found: Pop the menu open automatically!
+          setShowModelSelector(true);
+        }
+      }
+    } catch (e) {
+      console.error("Cache scan failed:", e);
+    }
+  }, []);
+
+  useEffect(() => {
+    scanCacheAndInit();
+  }, [scanCacheAndInit]);
+
+  // 🗑️ Re-scan cached models whenever they are cleared/deleted elsewhere (e.g. Settings)
+  useEffect(() => {
+    const handleModelsCleared = () => {
+      scanCacheAndInit();
+    };
+    window.addEventListener("odm:modelsCleared", handleModelsCleared);
+    return () =>
+      window.removeEventListener("odm:modelsCleared", handleModelsCleared);
+  }, [scanCacheAndInit]);
+
   if (status === "loading" || status === "unauthenticated") {
     return (
       <div className="flex h-screen bg-[#212121] items-center justify-center">
@@ -824,61 +879,6 @@ export default function Home() {
       setIsEngineLoading(false);
     }
   };
-
-  // 🚀 LOGIC: Scan Cache for installed models
-  // - If exactly 1 exists: Auto-initialize
-  // - If 0 or multiple exist: Automatically show the selection popup
-  const scanCacheAndInit = useCallback(async () => {
-    try {
-      if (!("caches" in window)) return;
-      const cacheNames = await caches.keys();
-      const webllmCaches = cacheNames.filter((name) =>
-        name.includes("webllm"),
-      );
-
-      let detected = new Set<string>();
-      for (const cName of webllmCaches) {
-        const cache = await caches.open(cName);
-        const reqs = await cache.keys();
-        for (const req of reqs) {
-          AVAILABLE_MODELS.forEach((m) => {
-            if (req.url.includes(m.id)) detected.add(m.id);
-          });
-        }
-      }
-
-      const installedArr = Array.from(detected);
-      setInstalledModels(installedArr);
-
-      // Check conditions for auto-start vs showing the popup
-      if (!engineRef.current && !isEngineLoading) {
-        if (installedArr.length === 1) {
-          // Exactly one model found: Boot it instantly!
-          setActiveModelId(installedArr[0]);
-          startEngine(installedArr[0]);
-        } else {
-          // 0 models or Multiple models found: Pop the menu open automatically!
-          setShowModelSelector(true);
-        }
-      }
-    } catch (e) {
-      console.error("Cache scan failed:", e);
-    }
-  }, []);
-
-  useEffect(() => {
-    scanCacheAndInit();
-  }, [scanCacheAndInit]);
-
-  // 🗑️ Re-scan cached models whenever they are cleared/deleted elsewhere (e.g. Settings)
-  useEffect(() => {
-    const handleModelsCleared = () => {
-      scanCacheAndInit();
-    };
-    window.addEventListener("odm:modelsCleared", handleModelsCleared);
-    return () =>
-      window.removeEventListener("odm:modelsCleared", handleModelsCleared);
-  }, [scanCacheAndInit]);
 
   // 🗑️ Delete a single locally cached model
   const handleDeleteModel = async (modelId: string) => {
