@@ -463,7 +463,7 @@ export default function Home() {
       return;
     }
 
-    // 🔍 Check WebGPU availability before attempting to init
+    // 🔍 Check WebGPU availability and storage quota before attempting to init
     try {
       const nav = navigator as any;
       if (!nav.gpu) {
@@ -480,6 +480,23 @@ export default function Home() {
         );
         setIsEngineLoading(false);
         return;
+      }
+
+      // 🗄️ Check storage quota before downloading model
+      if ("storage" in navigator && navigator.storage.estimate) {
+        const estimate = await navigator.storage.estimate();
+        const quotaGB = (estimate.quota || 0) / (1024 * 1024 * 1024);
+        const usageGB = (estimate.usage || 0) / (1024 * 1024 * 1024);
+        const freeGB = quotaGB - usageGB;
+
+        // Warn if less than 1GB free (smallest model is ~800MB)
+        if (freeGB < 1) {
+          alert(
+            `⚠️ Low Storage Space\n\nOnly ${freeGB.toFixed(1)} GB free of ${quotaGB.toFixed(1)} GB quota.\n\nModel downloads require significant space (Llama 3.2 1B ~800MB, Llama 3 8B ~5GB).\n\nPlease clear cache in Settings or free up disk space before continuing.`,
+          );
+          setIsEngineLoading(false);
+          return;
+        }
       }
     } catch (e: any) {
       alert(`❌ WebGPU check failed: ${e.message}`);
@@ -500,7 +517,11 @@ export default function Home() {
       engineWorkerRef.current = worker;
 
       engineRef.current = await CreateWebWorkerMLCEngine(worker, modelId, {
-        appConfig: prebuiltAppConfig,
+        appConfig: {
+          ...prebuiltAppConfig,
+          // 🗄️ Use IndexedDB cache backend — more generous quota than Cache API
+          cacheBackend: "indexeddb",
+        },
         initProgressCallback: (info: any) => {
           setLoadingProgress(Math.round(info.progress * 100));
           setLoadingText(info.text);
@@ -508,9 +529,23 @@ export default function Home() {
       });
     } catch (error: any) {
       console.error("Failed to load engine:", error);
-      alert(
-        `Initialization Failed: ${error.message || "Your device may not support WebGPU. Please check the browser console for details."}`,
-      );
+
+      // 🛑 Handle storage quota exceeded specifically
+      if (
+        error.name === "QuotaExceededError" ||
+        error.message?.includes("QuotaExceeded") ||
+        error.message?.includes("quota") ||
+        error.message?.includes("storage")
+      ) {
+        alert(
+          `❌ Storage Quota Exceeded\n\nYour browser has run out of storage space for AI model weights.\n\nPlease:\n1. Go to Settings → "Clear Cache" to free up space\n2. Try a smaller model (e.g., Llama 3.2 1B ~800MB instead of Llama 3 8B ~5GB)\n3. Ensure you have sufficient disk space available\n\nError: ${error.message}`,
+        );
+      } else {
+        alert(
+          `Initialization Failed: ${error.message || "Your device may not support WebGPU. Please check the browser console for details."}`,
+        );
+      }
+
       engineWorkerRef.current?.terminate();
       engineWorkerRef.current = null;
     } finally {
