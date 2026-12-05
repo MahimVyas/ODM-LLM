@@ -13,19 +13,74 @@ import {
   Edit,
   Save,
   Check,
-  ChevronRight,
+  Settings as SettingsIcon,
+  Palette,
+  Cpu,
+  Shield,
+  Monitor,
+  Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import { db, type ApiConfig } from "@/lib/db";
 import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
-import {
-  deleteModelAllInfoInCache,
-} from "@mlc-ai/web-llm";
-import { useState, useEffect } from "react";
+import { deleteModelAllInfoInCache } from "@mlc-ai/web-llm";
+import { notify, confirmDialog, addLog, useFeedbackStore } from "@/lib/feedback";
+import { usePreferences, ACCENT_COLORS, type Accent } from "@/lib/preferences";
+import { useState, useEffect, useCallback } from "react";
+
+type TabId = "general" | "appearance" | "models" | "providers" | "data";
+
+const TABS: { id: TabId; label: string; icon: typeof SettingsIcon; description: string }[] = [
+  { id: "general", label: "General", icon: SettingsIcon, description: "System status and overview" },
+  { id: "appearance", label: "Appearance", icon: Palette, description: "Theme, motion and density" },
+  { id: "models", label: "Models & Storage", icon: HardDrive, description: "Manage downloaded models" },
+  { id: "providers", label: "AI Providers", icon: Server, description: "Cloud API connections" },
+  { id: "data", label: "Data & Privacy", icon: Shield, description: "Local data and privacy" },
+];
+
+function formatBytes(bytes: number) {
+  if (!bytes) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+  return `${(bytes / Math.pow(1024, i)).toFixed(i >= 3 ? 2 : 1)} ${units[i]}`;
+}
+
+function Toggle({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+        checked ? "bg-emerald-500" : "bg-[#3a3a3a]"
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+          checked ? "translate-x-5" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
+}
 
 export default function SettingsModal() {
   const isSettingsOpen = useUIStore((state: any) => state.isSettingsOpen);
   const toggleSettings = useUIStore((state: any) => state.toggleSettings);
+
+  const [activeTab, setActiveTab] = useState<TabId>("general");
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deletingModel, setDeletingModel] = useState<string | null>(null);
+  const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
+
   const [apiConfigs, setApiConfigs] = useState<ApiConfig[]>([]);
   const [isAddingApi, setIsAddingApi] = useState(false);
   const [isEditingApi, setIsEditingApi] = useState<string | null>(null);
@@ -38,42 +93,90 @@ export default function SettingsModal() {
     isActive: false,
   });
 
-  useEffect(() => {
-    loadApiConfigs();
-  }, []);
+  const accent = usePreferences((s) => s.accent);
+  const setAccent = usePreferences((s) => s.setAccent);
+  const reduceMotion = usePreferences((s) => s.reduceMotion);
+  const setReduceMotion = usePreferences((s) => s.setReduceMotion);
+  const compact = usePreferences((s) => s.compact);
+  const setCompact = usePreferences((s) => s.setCompact);
 
-  const loadApiConfigs = async () => {
+  const logCount = useFeedbackStore((s) => s.logs.length);
+  const openLogs = useFeedbackStore((s) => s.openLogs);
+  const clearLogs = useFeedbackStore((s) => s.clearLogs);
+
+  const loadApiConfigs = useCallback(async () => {
     try {
       const configs = await db.apiConfigs.orderBy("createdAt").reverse().toArray();
       setApiConfigs(configs);
-    } catch (e) {
-      console.error("Failed to load API configs:", e);
+    } catch (e: any) {
+      addLog("error", "Failed to load API configs", e?.stack || String(e));
+    }
+  }, []);
+
+  const refreshStorage = useCallback(async () => {
+    try {
+      if ("storage" in navigator && navigator.storage.estimate) {
+        const estimate = await navigator.storage.estimate();
+        setStorage({ usage: estimate.usage || 0, quota: estimate.quota || 0 });
+      }
+    } catch (e: any) {
+      addLog("warn", "Could not read storage estimate", String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    loadApiConfigs();
+    refreshStorage();
+    setIsOnline(navigator.onLine);
+  }, [loadApiConfigs, refreshStorage]);
+
+  useEffect(() => {
+    if (isSettingsOpen) {
+      loadApiConfigs();
+      refreshStorage();
+    }
+  }, [isSettingsOpen, loadApiConfigs, refreshStorage]);
+
+  // ---------------- Models & Storage ----------------
+  const handleDeleteModel = async (modelId: string) => {
+    const model = AVAILABLE_MODELS.find((m) => m.id === modelId);
+    if (!model) return;
+    const ok = await confirmDialog(
+      `Delete "${model.name}" from local storage?\n\nYou will need to re-download it to use it again.`,
+      { confirmLabel: "Delete", danger: true },
+    );
+    if (!ok) return;
+
+    setDeletingModel(modelId);
+    try {
+      await deleteModelAllInfoInCache(modelId, ENGINE_APP_CONFIG);
+      window.dispatchEvent(new Event("odm:modelsCleared"));
+      await refreshStorage();
+      notify(`"${model.name}" deleted from local cache.`, "success");
+    } catch (e: any) {
+      addLog("error", `Failed to delete model ${model.name}`, e?.stack || String(e));
+      notify(`Failed to delete ${model.name}: ${e?.message || e}`, "error");
+    } finally {
+      setDeletingModel(null);
     }
   };
 
-  const handleClearCache = async () => {
-    if (
-      !confirm(
-        "Are you sure you want to delete all downloaded AI models? You will need to re-download them later to use the engine.",
-      )
-    )
-      return;
+  const handleDeleteAllModels = async () => {
+    const ok = await confirmDialog(
+      "Delete ALL downloaded AI models? You will need to re-download them to use the engine.",
+      { confirmLabel: "Delete All", danger: true },
+    );
+    if (!ok) return;
 
     setIsDeleting(true);
     try {
-      // 🗑️ Delete each downloaded model's artifacts through the WebLLM cache layer.
-      // The local engine uses the IndexedDB cache backend, so the stored model
-      // weights live in IndexedDB — not in the Cache API. Deleting via the Cache
-      // API alone does NOT free the real storage, which made the "Low Storage
-      // Space" warning persist even after deleting every model.
       await Promise.all(
         AVAILABLE_MODELS.map((model) =>
           deleteModelAllInfoInCache(model.id, ENGINE_APP_CONFIG).catch((e) => {
-            console.warn(`Failed to delete model ${model.id}:`, e);
+            addLog("warn", `Failed to delete ${model.id}`, String(e));
           }),
         ),
       );
-
       if ("caches" in window) {
         const cacheKeys = await caches.keys();
         for (const key of cacheKeys) {
@@ -82,45 +185,42 @@ export default function SettingsModal() {
           }
         }
       }
-
-      // Let the chat screen know the local models changed so it can re-scan.
       window.dispatchEvent(new Event("odm:modelsCleared"));
-
-      alert("AI Models deleted successfully from your browser cache.");
-    } catch (e) {
-      console.error("Failed to clear cache:", e);
-      alert("Failed to delete models.");
+      await refreshStorage();
+      notify("All AI models deleted from browser storage.", "success");
+    } catch (e: any) {
+      addLog("error", "Failed to delete models", e?.stack || String(e));
+      notify("Failed to delete models.", "error");
     } finally {
       setIsDeleting(false);
     }
   };
 
+  // ---------------- Data & Privacy ----------------
   const handleClearHistory = async () => {
-    if (
-      !confirm(
-        "Are you sure you want to permanently delete all chat history? This action cannot be undone.",
-      )
-    )
-      return;
-
+    const ok = await confirmDialog(
+      "Permanently delete ALL chat history? This action cannot be undone.",
+      { confirmLabel: "Delete All", danger: true },
+    );
+    if (!ok) return;
     try {
       await db.messages.clear();
       await db.chats.clear();
-      alert("Chat history cleared completely.");
+      notify("Chat history cleared completely.", "success");
       window.location.reload();
-    } catch (e) {
-      console.error("Failed to clear history:", e);
-      alert("Failed to delete chat history.");
+    } catch (e: any) {
+      addLog("error", "Failed to clear history", e?.stack || String(e));
+      notify("Failed to delete chat history.", "error");
     }
   };
 
+  // ---------------- AI Providers ----------------
   const handleAddApiConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!apiForm.name || !apiForm.apiKey || !apiForm.model) {
-      alert("Please fill in name, API key, and model.");
+      notify("Please fill in name, API key, and model.", "warn");
       return;
     }
-
     try {
       const id = `api_${crypto.randomUUID()}`;
       const config: ApiConfig = {
@@ -133,33 +233,24 @@ export default function SettingsModal() {
         isActive: apiForm.isActive,
         createdAt: Date.now(),
       };
-
       if (config.isActive) {
         const all = await db.apiConfigs.toArray();
         await Promise.all(all.map((c) => db.apiConfigs.update(c.id, { isActive: false })));
       }
-
       await db.apiConfigs.add(config);
-      setApiForm({
-        name: "",
-        provider: "openai",
-        apiKey: "",
-        model: "",
-        baseUrl: "",
-        isActive: false,
-      });
+      setApiForm({ name: "", provider: "openai", apiKey: "", model: "", baseUrl: "", isActive: false });
       setIsAddingApi(false);
       await loadApiConfigs();
-    } catch (e) {
-      console.error("Failed to add API config:", e);
-      alert("Failed to save API configuration.");
+      notify("API configuration saved.", "success");
+    } catch (e: any) {
+      addLog("error", "Failed to add API config", e?.stack || String(e));
+      notify("Failed to save API configuration.", "error");
     }
   };
 
   const handleUpdateApiConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isEditingApi) return;
-
     try {
       const updateData: Partial<ApiConfig> = {
         name: apiForm.name,
@@ -169,38 +260,35 @@ export default function SettingsModal() {
         baseUrl: apiForm.baseUrl || undefined,
         isActive: apiForm.isActive,
       };
-
       if (updateData.isActive) {
         const all = await db.apiConfigs.toArray();
         await Promise.all(all.map((c) => db.apiConfigs.update(c.id, { isActive: false })));
       }
-
       await db.apiConfigs.update(isEditingApi, updateData);
       setIsEditingApi(null);
-      setApiForm({
-        name: "",
-        provider: "openai",
-        apiKey: "",
-        model: "",
-        baseUrl: "",
-        isActive: false,
-      });
+      setApiForm({ name: "", provider: "openai", apiKey: "", model: "", baseUrl: "", isActive: false });
       await loadApiConfigs();
-    } catch (e) {
-      console.error("Failed to update API config:", e);
-      alert("Failed to update API configuration.");
+      notify("API configuration updated.", "success");
+    } catch (e: any) {
+      addLog("error", "Failed to update API config", e?.stack || String(e));
+      notify("Failed to update API configuration.", "error");
     }
   };
 
   const handleDeleteApiConfig = async (id: string) => {
-    if (!confirm("Delete this API configuration?")) return;
+    const ok = await confirmDialog("Delete this API configuration?", {
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setIsDeleting(true);
     try {
       await db.apiConfigs.delete(id);
       await loadApiConfigs();
-    } catch (e) {
-      console.error("Failed to delete API config:", e);
-      alert("Failed to delete API configuration.");
+      notify("API configuration deleted.", "success");
+    } catch (e: any) {
+      addLog("error", "Failed to delete API config", e?.stack || String(e));
+      notify("Failed to delete API configuration.", "error");
     } finally {
       setIsDeleting(false);
     }
@@ -212,8 +300,8 @@ export default function SettingsModal() {
       await Promise.all(all.map((c) => db.apiConfigs.update(c.id, { isActive: false })));
       await db.apiConfigs.update(id, { isActive: true });
       await loadApiConfigs();
-    } catch (e) {
-      console.error("Failed to set active API config:", e);
+    } catch (e: any) {
+      addLog("error", "Failed to set active API config", e?.stack || String(e));
     }
   };
 
@@ -231,33 +319,100 @@ export default function SettingsModal() {
 
   const cancelEdit = () => {
     setIsEditingApi(null);
-    setApiForm({
-      name: "",
-      provider: "openai",
-      apiKey: "",
-      model: "",
-      baseUrl: "",
-      isActive: false,
-    });
+    setApiForm({ name: "", provider: "openai", apiKey: "", model: "", baseUrl: "", isActive: false });
   };
 
   if (!isSettingsOpen) return null;
 
-  const activeConfig = apiConfigs.find((c) => c.isActive);
+  const usagePct = storage && storage.quota ? Math.min(100, (storage.usage / storage.quota) * 100) : 0;
+  const activeTabMeta = TABS.find((t) => t.id === activeTab)!;
+
+  const apiFormFields = (
+    <>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Name</label>
+          <input
+            type="text"
+            value={apiForm.name}
+            onChange={(e) => setApiForm({ ...apiForm, name: e.target.value })}
+            className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all placeholder-gray-600"
+            placeholder="e.g. My OpenAI"
+          />
+        </div>
+        <div className="space-y-2">
+          <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Provider</label>
+          <select
+            value={apiForm.provider}
+            onChange={(e) => setApiForm({ ...apiForm, provider: e.target.value })}
+            className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all"
+          >
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="google">Google</option>
+            <option value="groq">Groq</option>
+            <option value="custom">Custom (OpenAI-compatible)</option>
+          </select>
+        </div>
+      </div>
+      <div className="space-y-2">
+        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">API Key</label>
+        <input
+          type="password"
+          value={apiForm.apiKey}
+          onChange={(e) => setApiForm({ ...apiForm, apiKey: e.target.value })}
+          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all placeholder-gray-600"
+          placeholder="sk-..."
+        />
+      </div>
+      <div className="space-y-2">
+        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Model</label>
+        <input
+          type="text"
+          value={apiForm.model}
+          onChange={(e) => setApiForm({ ...apiForm, model: e.target.value })}
+          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all placeholder-gray-600"
+          placeholder="e.g. gpt-4o-mini"
+        />
+      </div>
+      <div className="space-y-2">
+        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Base URL (optional)</label>
+        <input
+          type="text"
+          value={apiForm.baseUrl}
+          onChange={(e) => setApiForm({ ...apiForm, baseUrl: e.target.value })}
+          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all placeholder-gray-600"
+          placeholder="https://api.example.com"
+        />
+      </div>
+      <div className="flex items-center gap-2.5 pt-1">
+        <input
+          type="checkbox"
+          checked={apiForm.isActive}
+          onChange={(e) => setApiForm({ ...apiForm, isActive: e.target.checked })}
+          className="rounded bg-[#0a0a0a] border-white/5 text-emerald-500 focus:ring-emerald-500 h-4 w-4"
+        />
+        <label className="text-xs font-medium text-gray-300 cursor-pointer">Set as active API</label>
+      </div>
+    </>
+  );
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 sm:p-8 bg-black/80 backdrop-blur-sm overflow-y-auto">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm overflow-y-auto">
       <div
-        className="w-full max-w-xl bg-[#171717] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-300"
-        style={{ maxHeight: "calc(100vh - 4rem)" }}
+        className="w-full max-w-4xl bg-[#171717] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-300"
+        style={{ maxHeight: "calc(100vh - 3rem)" }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-white/5 bg-[#171717]/80 shrink-0 backdrop-blur-md">
+        <div className="flex items-center justify-between p-5 sm:p-6 border-b border-white/5 bg-[#171717]/80 shrink-0 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)]">
-              <Database size={20} />
+              <SettingsIcon size={20} />
             </div>
-            <h2 className="text-xl font-bold text-white tracking-tight">Settings</h2>
+            <div>
+              <h2 className="text-xl font-bold text-white tracking-tight">Settings</h2>
+              <p className="text-[11px] text-gray-500">Configure ODM to your liking</p>
+            </div>
           </div>
           <button
             onClick={toggleSettings}
@@ -267,394 +422,418 @@ export default function SettingsModal() {
           </button>
         </div>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6 bg-[#171717]">
-
-          {/* Storage & Data Management */}
-          <section className="space-y-3">
-            <div className="flex items-center gap-2 mb-4">
-              <HardDrive size={14} className="text-gray-400" />
-              <h3 className="text-sm font-bold text-gray-300 uppercase tracking-wider">
-                Storage & Data
-              </h3>
-            </div>
-
-            <div className="space-y-2">
-              {/* Delete AI Models */}
-              <div className="group relative p-4 bg-[#1f1f1f] border border-white/5 rounded-xl hover:border-emerald-500/30 transition-all duration-200">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <span className="font-medium text-white block mb-1">
-                      Delete AI Models
-                    </span>
-                    <p className="text-xs text-gray-500 leading-relaxed">
-                      Clear downloaded neural network weights from your browser
-                      cache to free up storage space.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleClearCache}
-                    disabled={isDeleting}
-                    className="shrink-0 px-4 py-2 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 hover:text-red-300 rounded-xl text-sm font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                  >
-                    <Trash2 size={16} />
-                    {isDeleting ? "Deleting..." : "Clear Cache"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Clear Chat History */}
-              <div className="group relative p-4 bg-[#1f1f1f] border border-white/5 rounded-xl hover:border-emerald-500/30 transition-all duration-200">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <span className="font-medium text-white block mb-1">
-                      Clear Chat History
-                    </span>
-                    <p className="text-xs text-gray-500 leading-relaxed">
-                      Permanently wipe all conversation threads and images from
-                      your local IndexedDB storage.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleClearHistory}
-                    className="shrink-0 px-4 py-2 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 hover:text-red-300 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center gap-2"
-                  >
-                    <Trash2 size={16} /> Delete All
-                  </button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* API Configuration */}
-          <section className="space-y-4">
-            <div className="flex items-center gap-2 mb-4">
-              <Server size={14} className="text-gray-400" />
-              <h3 className="text-sm font-bold text-gray-300 uppercase tracking-wider">
-                AI API Configuration
-              </h3>
-            </div>
-            <p className="text-xs text-gray-500 mb-4">
-              Connect to cloud AI providers (OpenAI, Anthropic, Groq, etc.).
-              API keys are stored locally in your browser.
-            </p>
-
-            {/* API Config List */}
-            <div className="space-y-2">
-              {apiConfigs.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-6 text-center">
-                  <Server size={24} className="text-gray-600 mb-2" />
-                  <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold">
-                    No API Configurations
-                  </p>
-                  <p className="text-[11px] text-gray-600 mt-1">
-                    Add one to use cloud AI models
-                  </p>
-                </div>
-              ) : (
-                apiConfigs.map((config) => (
-                  <div
-                    key={config.id}
-                    className="group flex items-center justify-between p-4 bg-[#1f1f1f] border border-white/5 rounded-xl hover:border-white/10 transition-all duration-200 cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 flex-1">
-                      <div className="flex items-center gap-2.5">
-                        <div className="p-2 bg-[#171717] border border-white/5 rounded-lg">
-                          <Server size={16} className="text-gray-400" />
-                        </div>
-                        <div>
-                          <span className="text-sm font-medium text-gray-200 block">
-                            {config.name}
-                          </span>
-                          <span className="text-[10px] text-gray-500 block uppercase tracking-wider">
-                            {config.provider} • {config.model}
-                          </span>
-                        </div>
-                      </div>
-                      {config.isActive && (
-                        <span className="px-2.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded text-[10px] font-bold uppercase tracking-tight">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => handleStartEdit(config)}
-                        className="p-1.5 text-gray-400 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-all duration-200"
-                        title="Edit"
-                      >
-                        <Edit size={14} />
-                      </button>
-                      <button
-                        onClick={() => handleSetActiveApi(config.id)}
-                        className={`p-1.5 rounded-lg transition-all duration-200 ${
-                          config.isActive
-                            ? "text-emerald-400 bg-emerald-500/10 shadow-[0_0_10px_rgba(16,185,129,0.2)]"
-                            : "text-gray-400 hover:text-white hover:bg-[#2a2a2a]"
-                        }`}
-                        title={config.isActive ? "Already active" : "Set as active"}
-                      >
-                        <Check size={14} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteApiConfig(config.id)}
-                        disabled={isDeleting}
-                        className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all duration-200 disabled:opacity-50"
-                        title="Delete"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {/* Add / Edit Form */}
-            {isEditingApi ? (
-              <div className="p-5 bg-[#1f1f1f] border border-white/5 rounded-xl shadow-sm">
-                <h4 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-                  <Edit size={16} className="text-emerald-400" />
-                  Edit API Configuration
-                </h4>
-                <form onSubmit={handleUpdateApiConfig} className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                        Name
-                      </label>
-                      <input
-                        type="text"
-                        value={apiForm.name}
-                        onChange={(e) => setApiForm({ ...apiForm, name: e.target.value })}
-                        className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
-                        placeholder="e.g. My OpenAI"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                        Provider
-                      </label>
-                      <select
-                        value={apiForm.provider}
-                        onChange={(e) => setApiForm({ ...apiForm, provider: e.target.value })}
-                        className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200"
-                      >
-                        <option value="openai">OpenAI</option>
-                        <option value="anthropic">Anthropic</option>
-                        <option value="google">Google</option>
-                        <option value="groq">Groq</option>
-                        <option value="custom">Custom (OpenAI-compatible)</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                      API Key
-                    </label>
-                    <input
-                      type="password"
-                      value={apiForm.apiKey}
-                      onChange={(e) => setApiForm({ ...apiForm, apiKey: e.target.value })}
-                      className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
-                      placeholder="sk-..."
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                      Model
-                    </label>
-                    <input
-                      type="text"
-                      value={apiForm.model}
-                      onChange={(e) => setApiForm({ ...apiForm, model: e.target.value })}
-                      className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
-                      placeholder="e.g. gpt-4o-mini"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                      Base URL (optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={apiForm.baseUrl}
-                      onChange={(e) => setApiForm({ ...apiForm, baseUrl: e.target.value })}
-                      className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
-                      placeholder="https://api.example.com"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2.5 pt-1">
-                    <input
-                      type="checkbox"
-                      checked={apiForm.isActive}
-                      onChange={(e) => setApiForm({ ...apiForm, isActive: e.target.checked })}
-                      className="rounded bg-[#0a0a0a] border-white/5 text-emerald-500 focus:ring-emerald-500 h-4 w-4"
-                    />
-                    <label className="text-xs font-medium text-gray-300 cursor-pointer">
-                      Set as active API
-                    </label>
-                  </div>
-                  <div className="flex gap-3 pt-4">
-                    <button
-                      type="submit"
-                      className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all duration-200 flex items-center justify-center gap-2"
-                    >
-                      <Save size={16} /> Save Changes
-                    </button>
-                    <button
-                      type="button"
-                      onClick={cancelEdit}
-                      className="flex-1 py-3 bg-[#0a0a0a] hover:bg-[#171717] border border-white/10 text-gray-300 rounded-xl font-medium transition-all duration-200 flex items-center justify-center gap-2"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              </div>
-            ) : (
-              <>
+        {/* Body */}
+        <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
+          {/* Tab nav */}
+          <nav className="shrink-0 md:w-60 border-b md:border-b-0 md:border-r border-white/5 bg-[#141414] p-2 md:p-3 flex md:flex-col gap-1 overflow-x-auto">
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
                 <button
-                  onClick={() => {
-                    setIsAddingApi(true);
-                    setApiForm({
-                      name: "",
-                      provider: "openai",
-                      apiKey: "",
-                      model: "",
-                      baseUrl: "",
-                      isActive: false,
-                    });
-                  }}
-                  className="w-full flex items-center justify-center gap-2.5 py-3 bg-[#1f1f1f] hover:bg-[#2a2a2a] border border-white/5 hover:border-white/10 text-gray-300 rounded-xl font-semibold transition-all duration-200"
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition-colors ${
+                    active
+                      ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                      : "text-gray-400 hover:text-white hover:bg-[#1f1f1f] border border-transparent"
+                  }`}
                 >
-                  <Plus size={18} className="text-emerald-400" />
-                  Add API Configuration
+                  <Icon size={16} />
+                  {tab.label}
                 </button>
+              );
+            })}
+          </nav>
 
-                {isAddingApi && (
-                  <div className="mt-4 p-5 bg-[#1f1f1f] border border-white/5 rounded-xl shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-300">
-                    <h4 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-                      <Key size={16} className="text-emerald-400" />
-                      Add New API Configuration
-                    </h4>
-                    <form onSubmit={handleAddApiConfig} className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                            Name
-                          </label>
-                          <input
-                            type="text"
-                            value={apiForm.name}
-                            onChange={(e) => setApiForm({ ...apiForm, name: e.target.value })}
-                            className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
-                            placeholder="e.g. My OpenAI"
-                          />
+          {/* Tab content */}
+          <div className="flex-1 overflow-y-auto p-5 sm:p-7 bg-[#171717] min-h-0">
+            <div className="mb-6">
+              <h3 className="text-base font-bold text-white">{activeTabMeta.label}</h3>
+              <p className="text-xs text-gray-500">{activeTabMeta.description}</p>
+            </div>
+
+            {/* ---------------- GENERAL ---------------- */}
+            {activeTab === "general" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                    <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                      <Monitor size={14} /> Connection
+                    </div>
+                    <p className={`text-sm font-semibold ${isOnline ? "text-emerald-400" : "text-amber-400"}`}>
+                      {isOnline ? "Online" : "Offline"}
+                    </p>
+                  </div>
+                  <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                    <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                      <Cpu size={14} /> WebGPU
+                    </div>
+                    <p className="text-sm font-semibold text-gray-200">
+                      {"gpu" in navigator ? "Available" : "Not detected"}
+                    </p>
+                  </div>
+                  <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                    <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                      <Database size={14} /> Storage used
+                    </div>
+                    <p className="text-sm font-semibold text-gray-200">
+                      {storage ? formatBytes(storage.usage) : "—"}
+                    </p>
+                  </div>
+                  <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                    <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                      <Database size={14} /> Log entries
+                    </div>
+                    <p className="text-sm font-semibold text-gray-200">{logCount}</p>
+                  </div>
+                </div>
+
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-white">Application logs</p>
+                    <p className="text-xs text-gray-500">View errors, warnings and details captured in this session.</p>
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      onClick={clearLogs}
+                      className="px-3 py-2 text-xs font-semibold bg-[#0a0a0a] border border-white/10 text-gray-300 hover:bg-[#212121] rounded-lg transition-colors"
+                    >
+                      Clear
+                    </button>
+                    <button
+                      onClick={openLogs}
+                      className="px-3 py-2 text-xs font-semibold bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20 rounded-lg transition-colors"
+                    >
+                      Open Logs
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-4 bg-[#0a0a0a] border border-white/5 rounded-xl text-xs text-gray-500">
+                  ODM · On-device models and cloud AI in one place. Preferences are stored locally in your browser.
+                </div>
+              </div>
+            )}
+
+            {/* ---------------- APPEARANCE ---------------- */}
+            {activeTab === "appearance" && (
+              <div className="space-y-4">
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                  <p className="text-sm font-medium text-white mb-1">Accent color</p>
+                  <p className="text-xs text-gray-500 mb-3">Used for highlights across the interface.</p>
+                  <div className="flex gap-3">
+                    {(Object.keys(ACCENT_COLORS) as Accent[]).map((key) => (
+                      <button
+                        key={key}
+                        onClick={() => setAccent(key)}
+                        title={key}
+                        className={`w-9 h-9 rounded-full border-2 flex items-center justify-center transition-transform hover:scale-110 ${
+                          accent === key ? "border-white" : "border-transparent"
+                        }`}
+                        style={{ backgroundColor: ACCENT_COLORS[key] }}
+                      >
+                        {accent === key && <Check size={16} className="text-white" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-white">Reduce motion</p>
+                    <p className="text-xs text-gray-500">Minimize animations and transitions.</p>
+                  </div>
+                  <Toggle checked={reduceMotion} onChange={setReduceMotion} />
+                </div>
+
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-white">Compact chat</p>
+                    <p className="text-xs text-gray-500">Tighter spacing between messages.</p>
+                  </div>
+                  <Toggle checked={compact} onChange={setCompact} />
+                </div>
+
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                  <div className="flex items-center gap-2 mb-3 text-xs text-gray-500">
+                    <Sparkles size={14} /> Preview
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center"
+                      style={{ backgroundColor: `${ACCENT_COLORS[accent]}22`, color: ACCENT_COLORS[accent] }}
+                    >
+                      <Sparkles size={20} />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold" style={{ color: ACCENT_COLORS[accent] }}>
+                        Accent preview
+                      </p>
+                      <p className="text-xs text-gray-500">This is how highlights will look.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ---------------- MODELS & STORAGE ---------------- */}
+            {activeTab === "models" && (
+              <div className="space-y-4">
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2 text-sm font-medium text-white">
+                      <HardDrive size={16} className="text-emerald-400" /> Browser storage
+                    </div>
+                    <button
+                      onClick={refreshStorage}
+                      className="p-1.5 text-gray-400 hover:text-white hover:bg-[#212121] rounded-lg transition-colors"
+                      title="Refresh"
+                    >
+                      <RefreshCw size={14} />
+                    </button>
+                  </div>
+                  {storage ? (
+                    <>
+                      <div className="w-full h-2 bg-[#0a0a0a] rounded-full overflow-hidden border border-white/5">
+                        <div
+                          className="h-full bg-emerald-500 transition-all"
+                          style={{ width: `${usagePct}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px] text-gray-500 mt-2">
+                        <span>{formatBytes(storage.usage)} used</span>
+                        <span>{formatBytes(storage.quota)} available</span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-gray-500">Storage estimate unavailable in this browser.</p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Downloaded models</p>
+                  <button
+                    onClick={handleDeleteAllModels}
+                    disabled={isDeleting}
+                    className="px-3 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    <Trash2 size={14} /> {isDeleting ? "Deleting..." : "Delete All"}
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {AVAILABLE_MODELS.map((model) => (
+                    <div
+                      key={model.id}
+                      className="flex items-center justify-between gap-3 p-3.5 bg-[#1f1f1f] border border-white/5 rounded-xl"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-gray-200 truncate">{model.name}</p>
+                        <p className="text-[10px] text-gray-500 uppercase tracking-wider">
+                          {model.provider} • {model.size}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => handleDeleteModel(model.id)}
+                        disabled={deletingModel === model.id || isDeleting}
+                        className="shrink-0 px-3 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                      >
+                        <Trash2 size={13} />
+                        {deletingModel === model.id ? "Deleting..." : "Delete"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <p className="text-[11px] text-gray-500 leading-relaxed">
+                  Deleting a model frees its storage. It will be re-downloaded automatically the next time
+                  you select it.
+                </p>
+              </div>
+            )}
+
+            {/* ---------------- AI PROVIDERS ---------------- */}
+            {activeTab === "providers" && (
+              <div className="space-y-4">
+                <p className="text-xs text-gray-500">
+                  Connect cloud AI providers (OpenAI, Anthropic, Groq, etc.). API keys are stored locally in
+                  your browser.
+                </p>
+
+                <div className="space-y-2">
+                  {apiConfigs.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-6 text-center">
+                      <Server size={24} className="text-gray-600 mb-2" />
+                      <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold">
+                        No API Configurations
+                      </p>
+                      <p className="text-[11px] text-gray-600 mt-1">Add one to use cloud AI models</p>
+                    </div>
+                  ) : (
+                    apiConfigs.map((config) => (
+                      <div
+                        key={config.id}
+                        className="group flex items-center justify-between p-4 bg-[#1f1f1f] border border-white/5 rounded-xl hover:border-white/10 transition-all duration-200"
+                      >
+                        <div className="flex items-center gap-3 flex-1 min-w-0">
+                          <div className="p-2 bg-[#171717] border border-white/5 rounded-lg">
+                            <Server size={16} className="text-gray-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-sm font-medium text-gray-200 block truncate">{config.name}</span>
+                            <span className="text-[10px] text-gray-500 block uppercase tracking-wider truncate">
+                              {config.provider} • {config.model}
+                            </span>
+                          </div>
+                          {config.isActive && (
+                            <span className="px-2.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded text-[10px] font-bold uppercase tracking-tight shrink-0">
+                              Active
+                            </span>
+                          )}
                         </div>
-                        <div className="space-y-2">
-                          <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                            Provider
-                          </label>
-                          <select
-                            value={apiForm.provider}
-                            onChange={(e) => setApiForm({ ...apiForm, provider: e.target.value })}
-                            className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200"
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => handleStartEdit(config)}
+                            className="p-1.5 text-gray-400 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-all"
+                            title="Edit"
                           >
-                            <option value="openai">OpenAI</option>
-                            <option value="anthropic">Anthropic</option>
-                            <option value="google">Google</option>
-                            <option value="groq">Groq</option>
-                            <option value="custom">Custom (OpenAI-compatible)</option>
-                          </select>
+                            <Edit size={14} />
+                          </button>
+                          <button
+                            onClick={() => handleSetActiveApi(config.id)}
+                            className={`p-1.5 rounded-lg transition-all ${
+                              config.isActive
+                                ? "text-emerald-400 bg-emerald-500/10"
+                                : "text-gray-400 hover:text-white hover:bg-[#2a2a2a]"
+                            }`}
+                            title={config.isActive ? "Already active" : "Set as active"}
+                          >
+                            <Check size={14} />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteApiConfig(config.id)}
+                            disabled={isDeleting}
+                            className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all disabled:opacity-50"
+                            title="Delete"
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         </div>
                       </div>
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                          API Key
-                        </label>
-                        <input
-                          type="password"
-                          value={apiForm.apiKey}
-                          onChange={(e) => setApiForm({ ...apiForm, apiKey: e.target.value })}
-                          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
-                          placeholder="sk-..."
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                          Model
-                        </label>
-                        <input
-                          type="text"
-                          value={apiForm.model}
-                          onChange={(e) => setApiForm({ ...apiForm, model: e.target.value })}
-                          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
-                          placeholder="e.g. gpt-4o-mini"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                          Base URL (optional)
-                        </label>
-                        <input
-                          type="text"
-                          value={apiForm.baseUrl}
-                          onChange={(e) => setApiForm({ ...apiForm, baseUrl: e.target.value })}
-                          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
-                          placeholder="https://api.example.com"
-                        />
-                      </div>
-                      <div className="flex items-center gap-2.5 pt-1">
-                        <input
-                          type="checkbox"
-                          checked={apiForm.isActive}
-                          onChange={(e) => setApiForm({ ...apiForm, isActive: e.target.checked })}
-                          className="rounded bg-[#0a0a0a] border-white/5 text-emerald-500 focus:ring-emerald-500 h-4 w-4"
-                        />
-                        <label className="text-xs font-medium text-gray-300 cursor-pointer">
-                          Set as active API
-                        </label>
-                      </div>
+                    ))
+                  )}
+                </div>
+
+                {isEditingApi ? (
+                  <div className="p-5 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                    <h4 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+                      <Edit size={16} className="text-emerald-400" /> Edit API Configuration
+                    </h4>
+                    <form onSubmit={handleUpdateApiConfig} className="space-y-3">
+                      {apiFormFields}
                       <div className="flex gap-3 pt-4">
                         <button
                           type="submit"
-                          className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all duration-200 flex items-center justify-center gap-2"
+                          className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold transition-all flex items-center justify-center gap-2"
                         >
-                          <Key size={16} /> Save API Config
+                          <Save size={16} /> Save Changes
                         </button>
                         <button
                           type="button"
-                          onClick={() => setIsAddingApi(false)}
-                          className="flex-1 py-3 bg-[#0a0a0a] hover:bg-[#171717] border border-white/10 text-gray-300 rounded-xl font-medium transition-all duration-200 flex items-center justify-center gap-2"
+                          onClick={cancelEdit}
+                          className="flex-1 py-3 bg-[#0a0a0a] hover:bg-[#171717] border border-white/10 text-gray-300 rounded-xl font-medium transition-all"
                         >
                           Cancel
                         </button>
                       </div>
                     </form>
                   </div>
+                ) : isAddingApi ? (
+                  <div className="p-5 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                    <h4 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+                      <Key size={16} className="text-emerald-400" /> Add New API Configuration
+                    </h4>
+                    <form onSubmit={handleAddApiConfig} className="space-y-3">
+                      {apiFormFields}
+                      <div className="flex gap-3 pt-4">
+                        <button
+                          type="submit"
+                          className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold transition-all flex items-center justify-center gap-2"
+                        >
+                          <Key size={16} /> Save API Config
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsAddingApi(false)}
+                          className="flex-1 py-3 bg-[#0a0a0a] hover:bg-[#171717] border border-white/10 text-gray-300 rounded-xl font-medium transition-all"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setIsAddingApi(true);
+                      setApiForm({ name: "", provider: "openai", apiKey: "", model: "", baseUrl: "", isActive: false });
+                    }}
+                    className="w-full flex items-center justify-center gap-2.5 py-3 bg-[#1f1f1f] hover:bg-[#2a2a2a] border border-white/5 hover:border-white/10 text-gray-300 rounded-xl font-semibold transition-all"
+                  >
+                    <Plus size={18} className="text-emerald-400" /> Add API Configuration
+                  </button>
                 )}
-              </>
+              </div>
             )}
-          </section>
 
-          {/* Privacy Note */}
-          <div className="p-5 bg-[#0a0a0a] border border-white/5 rounded-xl shadow-inner flex items-start gap-3">
-            <Info className="text-emerald-500/60 shrink-0 mt-0.5" size={16} />
-            <p className="text-[11px] text-gray-500 leading-relaxed">
-              Your privacy is absolute. All models and chat histories are stored
-              strictly within this device&apos;s browser memory environments. API
-              keys for cloud providers are stored locally in IndexedDB and sent
-              directly to the provider when you use cloud mode.
-            </p>
+            {/* ---------------- DATA & PRIVACY ---------------- */}
+            {activeTab === "data" && (
+              <div className="space-y-4">
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-white">Clear chat history</p>
+                    <p className="text-xs text-gray-500">Permanently wipe all conversation threads and images.</p>
+                  </div>
+                  <button
+                    onClick={handleClearHistory}
+                    className="shrink-0 px-4 py-2 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
+                  >
+                    <Trash2 size={16} /> Delete All
+                  </button>
+                </div>
+
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-white">Clear logs</p>
+                    <p className="text-xs text-gray-500">Remove all captured errors and messages from this session.</p>
+                  </div>
+                  <button
+                    onClick={clearLogs}
+                    className="shrink-0 px-4 py-2 bg-[#0a0a0a] border border-white/10 text-gray-300 hover:bg-[#212121] rounded-xl text-sm font-semibold transition-all"
+                  >
+                    Clear Logs
+                  </button>
+                </div>
+
+                <div className="p-4 bg-[#0a0a0a] border border-white/5 rounded-xl flex items-start gap-3">
+                  <Info className="text-emerald-500/60 shrink-0 mt-0.5" size={16} />
+                  <p className="text-[11px] text-gray-500 leading-relaxed">
+                    Your privacy is absolute. All models and chat histories are stored strictly within this
+                    device&apos;s browser memory environments. API keys for cloud providers are stored locally in
+                    IndexedDB and sent directly to the provider when you use cloud mode.
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-6 sm:p-8 bg-[#171717] border-t border-white/5 flex justify-end shrink-0">
+        <div className="p-5 sm:p-6 bg-[#171717] border-t border-white/5 flex justify-end shrink-0">
           <button
             onClick={toggleSettings}
-            className="px-6 py-3 bg-gray-100 hover:bg-white text-[#171717] rounded-xl font-bold shadow-[0_0_15px_rgba(255,255,255,0.05)] transition-all duration-200 flex items-center gap-2"
+            className="px-6 py-3 bg-gray-100 hover:bg-white text-[#171717] rounded-xl font-bold shadow-sm transition-all flex items-center gap-2"
           >
             Done
           </button>

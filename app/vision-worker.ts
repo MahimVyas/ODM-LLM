@@ -57,10 +57,11 @@ self.onmessage = async (event) => {
       // Send the label back to the UI
       self.postMessage({ status: "complete", caption: topLabel });
     } catch (error) {
-      console.error("🔥 THE REAL VISION ERROR:", error);
       self.postMessage({
         status: "error",
-        message: "Failed to analyze image.",
+        message: `Failed to analyze image: ${
+          (error as any)?.message || error
+        }`,
       });
     }
   }

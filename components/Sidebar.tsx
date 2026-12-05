@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { notify, confirmDialog, addLog } from "@/lib/feedback";
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -88,11 +89,20 @@ const Sidebar = memo(function Sidebar({
 
   const deleteChat = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm("Delete this chat?")) {
-      await db.chats.delete(id);
-      await db.messages.where("chatId").equals(id).delete();
-      if (currentChatId === id) {
-        onSelectChat(null);
+    const ok = await confirmDialog("Delete this chat?\n\nThis cannot be undone.", {
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (ok) {
+      try {
+        await db.chats.delete(id);
+        await db.messages.where("chatId").equals(id).delete();
+        if (currentChatId === id) {
+          onSelectChat(null);
+        }
+      } catch (err: any) {
+        addLog("error", "Failed to delete chat", err?.stack || String(err));
+        notify("Failed to delete chat.", "error");
       }
     }
   };
@@ -103,7 +113,7 @@ const Sidebar = memo(function Sidebar({
   const handleFeedbackSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (wordCount > 500) {
-      alert("Please keep your feedback under 500 words.");
+      notify("Please keep your feedback under 500 words.", "warn");
       return;
     }
     

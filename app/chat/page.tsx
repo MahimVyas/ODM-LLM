@@ -41,16 +41,14 @@ import SettingsModal from "@/components/SettingsModal";
 import OnboardingGuide from "@/components/OnboardingGuide";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
-
-const NOTICE_DURATION_MS = 5000;
-
-type LogEntry = {
-  id: string;
-  level: "info" | "error" | "warn";
-  message: string;
-  detail?: string;
-  timestamp: number;
-};
+import FeedbackOverlay from "@/components/FeedbackOverlay";
+import {
+  useFeedbackStore,
+  notify,
+  addLog,
+  confirmDialog,
+} from "@/lib/feedback";
+import { usePreferences, ACCENT_COLORS } from "@/lib/preferences";
 
 const MessageItem = memo(
   ({
@@ -469,8 +467,8 @@ export default function Home() {
         setApiConfigs(configs);
         const active = configs.find((c) => c.isActive);
         if (active) setActiveApiConfig(active);
-      } catch (e) {
-        console.error("Failed to load API configs:", e);
+      } catch (e: any) {
+        addLog("error", "Failed to load API configs", e?.stack || String(e));
       }
     };
     loadApiConfigs();
@@ -513,65 +511,25 @@ export default function Home() {
   const [visionStatus, setVisionStatus] = useState("");
   const [streamingContent, setStreamingContent] = useState("");
   const [showInsight, setShowInsight] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [noticeIsError, setNoticeIsError] = useState(false);
-  const [noticeRemainingMs, setNoticeRemainingMs] = useState(NOTICE_DURATION_MS);
-  const noticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const noticeExpiryRef = useRef<number>(0);
 
-  // 📋 Logs store (captured errors, warnings and info messages)
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [showLogs, setShowLogs] = useState(false);
-
-  const addLog = useCallback(
-    (level: LogEntry["level"], message: string, detail?: string) => {
-      setLogs((prev) =>
-        [
-          {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-            level,
-            message,
-            detail,
-            timestamp: Date.now(),
-          },
-          ...prev,
-        ].slice(0, 500),
+  // 📣 Global feedback (toasts, confirm dialogs, logs) lives in a shared store
+  const showNotice = useCallback((message: string, isError?: boolean) => {
+    const looksLikeError =
+      /(error|failed|❌|exceeded|not supported|quota|denied|invalid|unable|cannot)/i.test(
+        message,
       );
-    },
-    [],
-  );
-
-  const showNotice = useCallback(
-    (message: string, isError = false) => {
-      addLog(isError ? "error" : "info", message);
-      if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
-      setNotice(message);
-      setNoticeIsError(isError);
-      noticeExpiryRef.current = Date.now() + NOTICE_DURATION_MS;
-      setNoticeRemainingMs(NOTICE_DURATION_MS);
-      noticeTimeoutRef.current = setTimeout(() => {
-        setNotice(null);
-        setNoticeRemainingMs(0);
-      }, NOTICE_DURATION_MS);
-    },
-    [addLog],
-  );
-
-  // ⏳ Tick the on-screen notice countdown while it is visible
-  useEffect(() => {
-    if (!notice) return;
-    const interval = setInterval(() => {
-      const remaining = noticeExpiryRef.current - Date.now();
-      if (remaining <= 0) {
-        if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
-        setNotice(null);
-        setNoticeRemainingMs(0);
-      } else {
-        setNoticeRemainingMs(remaining);
-      }
-    }, 100);
-    return () => clearInterval(interval);
-  }, [notice]);
+    const level =
+      isError === true
+        ? "error"
+        : isError === false
+          ? "info"
+          : looksLikeError
+            ? "error"
+            : "info";
+    notify(message, level);
+  }, []);
+  const logCount = useFeedbackStore((s) => s.logs.length);
+  const openLogs = useFeedbackStore((s) => s.openLogs);
 
   const messages = dbMessages || [];
 
@@ -589,17 +547,8 @@ export default function Home() {
     return () => {
       visionWorkerRef.current?.terminate();
       engineWorkerRef.current?.terminate();
-      if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    const browserAlert = window.alert;
-    window.alert = (message?: unknown) => showNotice(String(message ?? ""));
-    return () => {
-      window.alert = browserAlert;
-    };
-  }, [showNotice]);
 
   // 📋 Capture uncaught errors and unhandled promise rejections into the logs
   useEffect(() => {
@@ -621,6 +570,17 @@ export default function Home() {
       window.removeEventListener("unhandledrejection", onRejection);
     };
   }, [addLog]);
+
+  // 🎨 Apply appearance preferences to the document
+  const accent = usePreferences((s) => s.accent);
+  const reduceMotion = usePreferences((s) => s.reduceMotion);
+  const compact = usePreferences((s) => s.compact);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--accent", ACCENT_COLORS[accent]);
+    root.classList.toggle("reduce-motion", reduceMotion);
+    root.classList.toggle("compact-mode", compact);
+  }, [accent, reduceMotion, compact]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -665,8 +625,8 @@ export default function Home() {
           setShowModelSelector(true);
         }
       }
-    } catch (e) {
-      console.error("Cache scan failed:", e);
+    } catch (e: any) {
+      addLog("warn", "Cache scan failed", e?.stack || String(e));
     }
   }, []);
 
@@ -696,24 +656,24 @@ export default function Home() {
     try {
       const nav = navigator as any;
       if (!nav.gpu) {
-        alert(
+        showNotice(
           "❌ WebGPU is completely disabled or not supported on this browser.",
         );
         return;
       }
       const adapter = await nav.gpu.requestAdapter();
       if (!adapter) {
-        alert(
+        showNotice(
           "❌ WebGPU is turned on, but Apple refused to provide a GPU adapter for this site.",
         );
         return;
       }
       const hasF16 = adapter.features.has("shader-f16");
-      alert(
+      showNotice(
         `✅ WebGPU is working!\nGPU: ${adapter.name || "Apple GPU"}\nF16 Support: ${hasF16 ? "Yes" : "No (Models may crash)"}`,
       );
     } catch (e: any) {
-      alert(`Diagnostic Error: ${e.message}`);
+      showNotice(`Diagnostic Error: ${e.message}`);
     }
   };
 
@@ -787,7 +747,7 @@ export default function Home() {
       const encodedChat = btoa(encodeURIComponent(JSON.stringify(messages)));
       const shareUrl = `${window.location.origin}/share?data=${encodedChat}`;
       if (shareUrl.length > 2000) {
-        alert(
+        showNotice(
           "This chat is too long to generate a local link. Please use 'Copy Text' instead.",
         );
         return;
@@ -799,7 +759,7 @@ export default function Home() {
         setShowShareModal(false);
       }, 1500);
     } catch (e) {
-      alert("Failed to generate link.");
+      showNotice("Failed to generate link.");
     }
   };
 
@@ -834,7 +794,7 @@ export default function Home() {
     try {
       const nav = navigator as any;
       if (!nav.gpu) {
-        alert(
+        showNotice(
           "❌ WebGPU is not supported in this browser. Please use Chrome, Edge, or Safari with WebGPU enabled.",
         );
         setIsEngineLoading(false);
@@ -842,7 +802,7 @@ export default function Home() {
       }
       const adapter = await nav.gpu.requestAdapter();
       if (!adapter) {
-        alert(
+        showNotice(
           "❌ WebGPU is enabled but no GPU adapter was found. Please check your browser flags and drivers.",
         );
         setIsEngineLoading(false);
@@ -859,7 +819,7 @@ export default function Home() {
         // Warn if less than 1GB free (smallest model is ~800MB).
         // Only run the check when a storage estimate with a real quota is available.
         if (quotaGB > 0 && freeGB < 1) {
-          alert(
+          showNotice(
             `⚠️ Low Storage Space\n\nOnly ${freeGB.toFixed(1)} GB free of ${quotaGB.toFixed(1)} GB quota.\n\nModel downloads require significant space (Llama 3.2 1B ~800MB, Llama 3 8B ~5GB).\n\nPlease clear cache in Settings or free up disk space before continuing.\n\nTip: You can delete individual downloaded models from the model selector to free up space faster.`,
           );
           setIsEngineLoading(false);
@@ -867,7 +827,7 @@ export default function Home() {
         }
       }
     } catch (e: any) {
-      alert(`❌ WebGPU check failed: ${e.message}`);
+      showNotice(`❌ WebGPU check failed: ${e.message}`);
       setIsEngineLoading(false);
       return;
     }
@@ -892,7 +852,7 @@ export default function Home() {
         },
       });
     } catch (error: any) {
-      console.error("Failed to load engine:", error);
+      addLog("error", "Failed to load engine", error?.stack || String(error));
       const msg = error.message || String(error);
 
       engineWorkerRef.current?.terminate();
@@ -940,12 +900,11 @@ export default function Home() {
     const model = AVAILABLE_MODELS.find((m) => m.id === modelId);
     if (!model) return;
 
-    if (
-      !confirm(
-        `Delete "${model.name}" from local browser storage?\n\nYou will need to re-download this model to use it again.`,
-      )
-    )
-      return;
+    const confirmed = await confirmDialog(
+      `Delete "${model.name}" from local browser storage?\n\nYou will need to re-download this model to use it again.`,
+      { confirmLabel: "Delete", danger: true },
+    );
+    if (!confirmed) return;
 
     setIsDeletingModel(true);
     try {
@@ -959,8 +918,8 @@ export default function Home() {
       if (engineRef.current) {
         try {
           engineRef.current.dispose?.();
-        } catch (e) {
-          console.error("Failed to dispose engine:", e);
+        } catch (e: any) {
+          addLog("warn", "Failed to dispose engine", e?.stack || String(e));
         }
         engineRef.current = null;
       }
@@ -974,10 +933,10 @@ export default function Home() {
       // Refresh the cached-models list (auto-starts the engine if one remains)
       await scanCacheAndInit();
 
-      alert(`"${model.name}" deleted from local cache.`);
+      notify(`"${model.name}" deleted from local cache.`, "success");
     } catch (e: any) {
-      console.error("Failed to delete model:", e);
-      alert(`Failed to delete model: ${e?.message || e}`);
+      addLog("error", "Failed to delete model", e?.stack || String(e));
+      notify(`Failed to delete model: ${e?.message || e}`, "error");
     } finally {
       setIsDeletingModel(false);
     }
@@ -987,7 +946,7 @@ export default function Home() {
   const handleSendCloud = async () => {
     if (!input.trim() && !selectedImage) return;
     if (!activeApiConfig) {
-      alert("No active API configuration. Please add one in Settings.");
+      showNotice("No active API configuration. Please add one in Settings.");
       return;
     }
 
@@ -1124,13 +1083,13 @@ export default function Home() {
         error.message?.includes("prompt tokens exceed")
       ) {
         const contextSize = getContextWindowSize();
-        alert(
+        showNotice(
           `⚠️ Context Window Exceeded\n\nYour conversation is too long for this model's context window.\n\nPrompt tokens: ~4679\nContext window: ${contextSize}\n\nSuggestions:\n1. Clear chat history and start a new conversation\n2. Delete older messages to free up context\n3. Use a model with a larger context window\n4. Switch to a different AI provider via Settings\n\nError: ${error.message}`,
         );
         return;
       }
 
-      console.error("Cloud generation error:", error);
+      addLog("error", "Cloud generation error", error?.stack || String(error));
       showNotice(`Cloud generation failed: ${error.message || "Unknown provider error"}`);
       await db.messages.add({
         chatId,
@@ -1158,8 +1117,8 @@ export default function Home() {
     if (engineRef.current) {
       try {
         engineRef.current.interruptGenerate();
-      } catch (e) {
-        console.error("Failed to interrupt local generation:", e);
+      } catch (e: any) {
+        addLog("warn", "Failed to interrupt local generation", e?.stack || String(e));
       }
     }
 
@@ -1293,13 +1252,13 @@ export default function Home() {
         error.message?.includes("prompt tokens exceed")
       ) {
         const contextSize = getContextWindowSize();
-        alert(
+        showNotice(
           `⚠️ Context Window Exceeded\n\nYour conversation is too long for this model's context window.\n\nContext window: ${contextSize}\n\nSuggestions:\n1. Clear chat history and start a new conversation\n2. Delete older messages to free up context\n3. Use a model with a larger context window\n4. Switch to Cloud API mode for larger contexts\n\nError: ${error.message}`,
         );
         return;
       }
 
-      console.error("Generation error:", error);
+      addLog("error", "Generation error", error?.stack || String(error));
       showNotice(`Generation failed: ${error.message || "Unknown error"}`);
       await db.messages.add({
         chatId,
@@ -1373,12 +1332,13 @@ export default function Home() {
           runAppleDiagnostics={runAppleDiagnostics}
           setShowInsight={setShowInsight}
           showInsight={showInsight}
-          onOpenLogs={() => setShowLogs(true)}
-          logCount={logs.length}
+          onOpenLogs={() => openLogs()}
+          logCount={logCount}
         />
       </div>
 
       <SettingsModal />
+      <FeedbackOverlay />
       <OnboardingGuide />
       <ModelInsightPanel
         showInsight={showInsight}
@@ -1394,125 +1354,6 @@ export default function Home() {
         pendingInput={input}
         contextWindowSize={getContextWindowSize()}
       />
-      {notice && (
-        <div
-          role="status"
-          className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[110] w-auto max-w-[min(32rem,calc(100vw-2rem))] max-h-[70vh] bg-[#242424] border rounded-xl p-3 pr-10 flex items-start gap-2 overflow-hidden animate-in fade-in zoom-in-95 duration-200 ${
-            noticeIsError
-              ? "border-red-500/40 shadow-[0_0_24px_rgba(239,68,68,0.18)]"
-              : "border-white/15 shadow-xl"
-          }`}
-        >
-          <div className="flex-1 min-w-0 max-h-[calc(70vh-2rem)] overflow-y-auto whitespace-pre-line break-words text-xs leading-relaxed text-gray-100">
-            {notice}
-          </div>
-          <button
-            onClick={() => {
-              if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
-              setNotice(null);
-              setNoticeRemainingMs(0);
-            }}
-            className="absolute top-2 right-2 shrink-0 p-1 text-gray-400 hover:text-white hover:bg-white/10 rounded-md"
-            aria-label="Dismiss notification"
-            title="Close"
-          >
-            <X size={16} />
-          </button>
-          {/* ⏳ Countdown progress bar at the bottom of the notice */}
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/5 overflow-hidden">
-            <div
-              className="h-full transition-[width] duration-100 ease-linear"
-              style={{
-                width: `${notice ? Math.max(0, (noticeRemainingMs / NOTICE_DURATION_MS) * 100) : 0}%`,
-                backgroundColor: noticeIsError ? "#ef4444" : "#10b981",
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* 📋 FULL-SCREEN LOGS VIEW (opens over the chat) */}
-      {showLogs && (
-        <div className="fixed inset-0 z-[120] bg-[#171717] flex flex-col">
-          <div className="flex items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-[#1A1A1A] shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20">
-                <Terminal size={18} />
-              </div>
-              <div>
-                <h2 className="text-lg font-bold text-white tracking-tight">Logs</h2>
-                <p className="text-[11px] text-gray-500">
-                  {logs.length} {logs.length === 1 ? "entry" : "entries"} • errors, warnings and details
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setLogs([])}
-                className="px-3 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors"
-              >
-                Clear
-              </button>
-              <button
-                onClick={() => setShowLogs(false)}
-                className="p-2 text-gray-400 hover:text-white hover:bg-[#2F2F2F] rounded-full transition-colors"
-                aria-label="Close logs"
-                title="Close"
-              >
-                <X size={20} />
-              </button>
-            </div>
-          </div>
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-2 font-mono text-xs">
-            {logs.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center text-gray-600">
-                <Terminal size={32} className="mb-3" />
-                <p className="text-sm font-semibold uppercase tracking-wider">No logs yet</p>
-                <p className="text-[11px] mt-1">Errors and messages will appear here.</p>
-              </div>
-            ) : (
-              logs.map((log) => (
-                <div
-                  key={log.id}
-                  className={`rounded-lg border p-3 ${
-                    log.level === "error"
-                      ? "bg-red-500/5 border-red-500/20"
-                      : log.level === "warn"
-                        ? "bg-amber-500/5 border-amber-500/20"
-                        : "bg-[#1f1f1f] border-white/5"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
-                        log.level === "error"
-                          ? "bg-red-500/15 text-red-400"
-                          : log.level === "warn"
-                            ? "bg-amber-500/15 text-amber-400"
-                            : "bg-emerald-500/15 text-emerald-400"
-                      }`}
-                    >
-                      {log.level}
-                    </span>
-                    <span className="text-[10px] text-gray-500">
-                      {new Date(log.timestamp).toLocaleTimeString()}
-                    </span>
-                  </div>
-                  <div className="text-gray-200 whitespace-pre-wrap break-words leading-relaxed">
-                    {log.message}
-                  </div>
-                  {log.detail && (
-                    <pre className="mt-2 p-2 bg-black/40 rounded text-[10px] text-gray-400 overflow-x-auto whitespace-pre-wrap break-words">
-                      {log.detail}
-                    </pre>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
       {/* SHARE MODAL UI */}
       {showShareModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
@@ -1967,7 +1808,7 @@ export default function Home() {
               </p>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="chat-scroll space-y-6">
               {messages.map((msg: any, idx: number) => (
                 <MessageItem
                   key={idx}

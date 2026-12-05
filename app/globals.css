@@ -17,3 +17,25 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+:root {
+  --accent: #10b981;
+}
+
+/* ♿ Reduce motion preference */
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* 📐 Compact chat preference */
+html.compact-mode .chat-scroll {
+  row-gap: 0.75rem;
+}
+html.compact-mode .chat-scroll > * {
+  margin-bottom: 0.75rem;
+}
