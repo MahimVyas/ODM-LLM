@@ -22,7 +22,10 @@ import {
   ArrowLeft,
   Key,
 } from "lucide-react";
-import { CreateWebWorkerMLCEngine } from "@mlc-ai/web-llm";
+import {
+  CreateWebWorkerMLCEngine,
+  prebuiltAppConfig,
+} from "@mlc-ai/web-llm";
 import ReactMarkdown from "react-markdown";
 import { db, type ApiConfig } from "@/lib/db";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -335,7 +338,7 @@ export default function Home() {
   const ensureVisionWorker = () => {
     if (!visionWorkerRef.current) {
       visionWorkerRef.current = new Worker(
-        new URL("../vision-worker.ts", import.meta.url),
+        new URL("../vision-worker", import.meta.url),
         { type: "module" },
       );
     }
@@ -454,18 +457,50 @@ export default function Home() {
 
   // 🚀 REFACTORED: Engine start logic moved to isolated function
   const startEngine = async (modelId: string) => {
+    // ☁️ Skip local engine init if cloud API mode is active
+    if (useCloudApi) {
+      setShowModelSelector(false);
+      return;
+    }
+
+    // 🔍 Check WebGPU availability before attempting to init
+    try {
+      const nav = navigator as any;
+      if (!nav.gpu) {
+        alert(
+          "❌ WebGPU is not supported in this browser. Please use Chrome, Edge, or Safari with WebGPU enabled.",
+        );
+        setIsEngineLoading(false);
+        return;
+      }
+      const adapter = await nav.gpu.requestAdapter();
+      if (!adapter) {
+        alert(
+          "❌ WebGPU is enabled but no GPU adapter was found. Please check your browser flags and drivers.",
+        );
+        setIsEngineLoading(false);
+        return;
+      }
+    } catch (e: any) {
+      alert(`❌ WebGPU check failed: ${e.message}`);
+      setIsEngineLoading(false);
+      return;
+    }
+
     setShowModelSelector(false);
     setIsEngineLoading(true);
     setLoadingProgress(0);
 
     try {
       engineWorkerRef.current?.terminate();
-      const worker = new Worker(new URL("../worker.ts", import.meta.url), {
+      // 🛠 Fixed: Remove .ts extension for Next.js webpack worker resolution
+      const worker = new Worker(new URL("../worker", import.meta.url), {
         type: "module",
       });
       engineWorkerRef.current = worker;
 
       engineRef.current = await CreateWebWorkerMLCEngine(worker, modelId, {
+        appConfig: prebuiltAppConfig,
         initProgressCallback: (info: any) => {
           setLoadingProgress(Math.round(info.progress * 100));
           setLoadingText(info.text);
@@ -474,7 +509,7 @@ export default function Home() {
     } catch (error: any) {
       console.error("Failed to load engine:", error);
       alert(
-        `Initialization Failed: ${error.message || "Your device may not support WebGPU."}`,
+        `Initialization Failed: ${error.message || "Your device may not support WebGPU. Please check the browser console for details."}`,
       );
       engineWorkerRef.current?.terminate();
       engineWorkerRef.current = null;
