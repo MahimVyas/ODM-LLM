@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, memo } from "react";
+import { useState, useRef, useEffect, useCallback, memo } from "react";
 import {
   Camera,
   Image as ImageIcon,
@@ -240,17 +240,11 @@ function ModelInsightPanel({
   if (!showInsight) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-start justify-end p-4 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) setShowInsight(false);
-      }}
+    <aside
+      className="fixed right-4 top-[76px] bottom-28 z-30 w-[min(24rem,calc(100vw-2rem))] bg-[#171717] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-right-4 duration-300"
+      aria-label="Model insight"
     >
-      <div
-        className="w-full max-w-md bg-[#171717] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in duration-300"
-        style={{ maxHeight: "90vh" }}
-      >
-        <div className="flex items-center justify-between p-6 border-b border-white/5 bg-[#171717]/80 shrink-0 backdrop-blur-md">
+        <div className="flex items-center justify-between p-6 border-b border-white/5 bg-[#171717] shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20">
               <Brain size={20} />
@@ -445,8 +439,7 @@ function ModelInsightPanel({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </aside>
   );
 }
 
@@ -591,6 +584,14 @@ export default function Home() {
   const [visionStatus, setVisionStatus] = useState("");
   const [streamingContent, setStreamingContent] = useState("");
   const [showInsight, setShowInsight] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showNotice = useCallback((message: string) => {
+    if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
+    setNotice(message);
+    noticeTimeoutRef.current = setTimeout(() => setNotice(null), 8000);
+  }, []);
 
   const messages = dbMessages || [];
 
@@ -608,8 +609,17 @@ export default function Home() {
     return () => {
       visionWorkerRef.current?.terminate();
       engineWorkerRef.current?.terminate();
+      if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const browserAlert = window.alert;
+    window.alert = (message?: unknown) => showNotice(String(message ?? ""));
+    return () => {
+      window.alert = browserAlert;
+    };
+  }, [showNotice]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -1020,6 +1030,7 @@ export default function Home() {
       }
 
       console.error("Cloud generation error:", error);
+      showNotice(`Cloud generation failed: ${error.message || "Unknown provider error"}`);
       await db.messages.add({
         chatId,
         role: "assistant",
@@ -1188,6 +1199,7 @@ export default function Home() {
       }
 
       console.error("Generation error:", error);
+      showNotice(`Generation failed: ${error.message || "Unknown error"}`);
       await db.messages.add({
         chatId,
         role: "assistant",
@@ -1275,6 +1287,27 @@ export default function Home() {
         pendingInput={input}
         contextWindowSize={getContextWindowSize()}
       />
+      {notice && (
+        <div
+          role="status"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[110] w-[min(34rem,calc(100vw-2rem))] bg-[#242424] border border-white/15 shadow-xl rounded-xl p-4 flex items-start gap-3"
+        >
+          <div className="flex-1 whitespace-pre-line text-sm leading-relaxed text-gray-100">
+            {notice}
+          </div>
+          <button
+            onClick={() => {
+              if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
+              setNotice(null);
+            }}
+            className="shrink-0 p-1 text-gray-400 hover:text-white hover:bg-white/10 rounded-md"
+            aria-label="Dismiss notification"
+            title="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
 
       {/* SHARE MODAL UI */}
       {showShareModal && (
