@@ -335,6 +335,7 @@ export default function Home() {
   const [loadingText, setLoadingText] = useState("Preparing download...");
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
   const [visionStatus, setVisionStatus] = useState("");
   const [streamingContent, setStreamingContent] = useState("");
 
@@ -611,6 +612,10 @@ export default function Home() {
     setInput("");
     setSelectedImage(null);
 
+    // 🧠 Set thinking state before generation starts
+    setIsThinking(true);
+    setStreamingContent("");
+
     try {
       const apiMessages = messages.map((msg: any) => ({
         role: msg.role,
@@ -640,6 +645,7 @@ export default function Home() {
 
       let fullReply = "";
       setStreamingContent("");
+      setIsThinking(false);
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -700,6 +706,7 @@ export default function Home() {
       });
       await db.chats.update(chatId, { updatedAt: Date.now() });
     } catch (error: any) {
+      setIsThinking(false);
       // AbortError is expected when user stops - don't show error
       if (error.name === "AbortError" || stoppedRef.current) return;
       console.error("Cloud generation error:", error);
@@ -735,6 +742,7 @@ export default function Home() {
     }
 
     setIsGenerating(false);
+    setIsThinking(false);
     setStreamingContent("");
     abortControllerRef.current = null;
   };
@@ -774,6 +782,10 @@ export default function Home() {
     });
     setInput("");
 
+    // 🧠 Set thinking state before generation starts
+    setIsThinking(true);
+    setStreamingContent("");
+
     try {
       let imageCaption = "";
       if (selectedImage && visionWorkerRef.current) {
@@ -812,6 +824,7 @@ export default function Home() {
 
       let fullReply = "";
       setStreamingContent("");
+      setIsThinking(false);
 
       for await (const chunk of chunks) {
         if (stoppedRef.current) break;
@@ -842,6 +855,7 @@ export default function Home() {
       });
       await db.chats.update(chatId, { updatedAt: Date.now() });
     } catch (error: any) {
+      setIsThinking(false);
       // interruptGenerate() causes an exception - don't show error if stopped
       if (stoppedRef.current) return;
       console.error("Generation error:", error);
@@ -1358,7 +1372,7 @@ export default function Home() {
         )}
 
         <main className="flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4 max-w-3xl w-full mx-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          {messages.length === 0 && !streamingContent ? (
+          {messages.length === 0 && !streamingContent && !isThinking && !visionStatus ? (
             <div className="h-full flex flex-col items-center justify-center text-gray-500 space-y-4">
               <div className="text-5xl font-bold tracking-tighter text-gray-200 mb-2 select-none cursor-default">
                 ODM<span className="text-gray-600">.</span>
@@ -1387,27 +1401,46 @@ export default function Home() {
                 />
               ))}
 
-              {(streamingContent || visionStatus) && (
+              {(isThinking || streamingContent || visionStatus) && (
                 <div className="flex justify-start mb-6 w-full">
-                  <div className="px-5 py-3.5 max-w-[90%] md:max-w-[80%] bg-transparent text-gray-100 whitespace-pre-wrap">
-                    {visionStatus && (
-                      <span className="text-xs text-gray-400 flex items-center gap-2 mb-2 font-mono">
-                        <Loader2 size={12} className="animate-spin" />{" "}
-                        {visionStatus}
+                  {/* 🧠 Thinking Indicator */}
+                  {isThinking && !streamingContent && !visionStatus && (
+                    <div className="px-5 py-3.5 max-w-[90%] md:max-w-[80%] bg-[#2F2F2F] border border-white/5 rounded-2xl flex items-start gap-3">
+                      <div className="shrink-0 mt-1">
+                        <div className="flex gap-1.5">
+                          <span className="h-2.5 w-2.5 bg-emerald-400 rounded-full animate-pulse"></span>
+                          <span className="h-2.5 w-2.5 bg-emerald-400/60 rounded-full animate-pulse delay-75"></span>
+                          <span className="h-2.5 w-2.5 bg-emerald-400/30 rounded-full animate-pulse delay-150"></span>
+                        </div>
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm text-emerald-300 font-medium mb-1">
+                          ODM is thinking
+                        </p>
+                        <p className="text-xs text-gray-400">
+                          Analyzing your request and preparing a response…
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 💬 Streaming Response */}
+                  {(streamingContent || visionStatus) && (
+                    <div className="px-5 py-3.5 max-w-[90%] md:max-w-[80%] bg-[#1f1f1f] border border-white/5 rounded-2xl min-h-[80px] transition-opacity duration-300">
+                      {visionStatus && (
+                        <span className="text-xs text-gray-400 flex items-center gap-2 mb-2 block font-mono">
+                          <Loader2 size={12} className="animate-spin" />{" "}
+                          {visionStatus}
+                        </span>
+                      )}
+                      <span className="text-gray-100 whitespace-pre-wrap break-words">
+                        {streamingContent}
+                        {!visionStatus && streamingContent ? (
+                          <span className="text-emerald-400 animate-pulse">│</span>
+                        ) : null}
                       </span>
-                    )}
-                    {streamingContent || (
-                      <span className="flex gap-1 items-center opacity-50 h-6">
-                        {!visionStatus && (
-                          <>
-                            <span className="h-2 w-2 bg-gray-500 rounded-full animate-bounce"></span>
-                            <span className="h-2 w-2 bg-gray-500 rounded-full animate-bounce delay-75"></span>
-                            <span className="h-2 w-2 bg-gray-500 rounded-full animate-bounce delay-150"></span>
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               )}
               <div ref={messagesEndRef} className="h-4 w-full shrink-0" />
