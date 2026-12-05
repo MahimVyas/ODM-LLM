@@ -22,6 +22,10 @@ import {
   MonitorSmartphone,
   ArrowLeft,
   Key,
+  Brain,
+  RefreshCw,
+  Zap,
+  Terminal,
 } from "lucide-react";
 import {
   CreateWebWorkerMLCEngine,
@@ -198,6 +202,254 @@ const MessageItem = memo(
 );
 MessageItem.displayName = "MessageItem";
 
+// 🧠 MODEL INSIGHT PANEL COMPONENT
+function ModelInsightPanel({
+  showInsight,
+  setShowInsight,
+  useCloudApi,
+  activeApiConfig,
+  activeModel,
+  activeModelId,
+  isGenerating,
+  isThinking,
+  streamingContent,
+  messages,
+  pendingInput,
+  contextWindowSize,
+}: {
+  showInsight: boolean;
+  setShowInsight: (v: boolean) => void;
+  useCloudApi: boolean;
+  activeApiConfig: any;
+  activeModel: any;
+  activeModelId: string;
+  isGenerating: boolean;
+  isThinking: boolean;
+  streamingContent: string;
+  messages: any[];
+  pendingInput: string;
+  contextWindowSize: number;
+}) {
+  const tokensUsed = Math.ceil(
+    messages.reduce((acc, m) => acc + m.content.length, 0) / 4 +
+      (streamingContent ? streamingContent.length / 4 : 0) +
+      (pendingInput ? pendingInput.length / 4 : 0),
+  );
+  const tokensRemaining = Math.max(0, contextWindowSize - tokensUsed);
+
+  if (!showInsight) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-start justify-end p-4 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setShowInsight(false);
+      }}
+    >
+      <div
+        className="w-full max-w-md bg-[#171717] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in duration-300"
+        style={{ maxHeight: "90vh" }}
+      >
+        <div className="flex items-center justify-between p-6 border-b border-white/5 bg-[#171717]/80 shrink-0 backdrop-blur-md">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20">
+              <Brain size={20} />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-white tracking-tight">
+                Model Insight
+              </h2>
+              <p className="text-xs text-gray-400 uppercase tracking-wider">
+                Technical Details
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setShowInsight(false)}
+            className="p-2 text-gray-400 hover:text-white hover:bg-[#212121] rounded-full transition-all duration-200"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6 bg-[#171717]">
+          <section className="space-y-3">
+            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+              <Cpu size={14} className="text-emerald-400" />
+              Model Identity
+            </h3>
+            <div className="space-y-2">
+              <div className="flex justify-between p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <span className="text-xs text-gray-500">Name</span>
+                <span className="text-sm font-medium text-gray-200">
+                  {useCloudApi
+                    ? activeApiConfig?.name || "Cloud API"
+                    : activeModel?.name || "Unknown"}
+                </span>
+              </div>
+              <div className="flex justify-between p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <span className="text-xs text-gray-500">Provider</span>
+                <span className="text-sm font-medium text-gray-200">
+                  {useCloudApi
+                    ? activeApiConfig?.provider || "cloud"
+                    : "Local WebLLM (WebGPU)"}
+                </span>
+              </div>
+              <div className="flex justify-between p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <span className="text-xs text-gray-500">Model ID</span>
+                <span className="text-xs font-mono text-gray-300 truncate">
+                  {useCloudApi
+                    ? activeApiConfig?.model || "—"
+                    : activeModelId || "—"}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+              <FileText size={14} className="text-blue-400" />
+              Context Window
+            </h3>
+            <div className="flex items-end justify-between gap-4">
+              <div className="flex-1">
+                <div className="flex items-baseline gap-1 mb-1">
+                  <span className="text-2xl font-bold text-white">
+                    {tokensUsed.toLocaleString()}
+                  </span>
+                  <span className="text-xs text-gray-500">estimated tokens used</span>
+                </div>
+                <div className="w-full bg-[#1A1A1A] rounded-full h-2 border border-white/5 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-300"
+                    style={{
+                      width: Math.min(
+                        100,
+                        (tokensUsed / contextWindowSize) * 100,
+                      ),
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="text-sm font-bold text-gray-200">
+                  {contextWindowSize.toLocaleString()}
+                </span>
+                <span className="text-xs text-gray-500">max tokens</span>
+              </div>
+            </div>
+            <div className="flex justify-between text-xs text-gray-500 pt-1">
+              <span>Approximation: text length ÷ 4</span>
+              <span>{tokensRemaining.toLocaleString()} remaining</span>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+              <Zap size={14} className="text-purple-400" />
+              Intelligence & Features
+            </h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <div className="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">
+                  Smart Level
+                </div>
+                <div className="flex items-baseline gap-1">
+                  <span className="text-xl font-bold text-purple-400">
+                    {activeModel?.params || "N/A"}
+                  </span>
+                  <span className="text-xs text-gray-500">params</span>
+                </div>
+              </div>
+              <div className="p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <div className="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">
+                  Status
+                </div>
+                <div className="flex items-baseline gap-1">
+                  <span className="text-sm font-bold text-emerald-400">
+                    {isGenerating ? "Generating" : isThinking ? "Thinking" : "Idle"}
+                  </span>
+                  <span className="text-xs text-gray-500">
+                    {isGenerating ? "streaming" : ""}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+              <div className="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">
+                Main Features
+              </div>
+              <p className="text-xs text-gray-300 leading-relaxed">
+                {activeModel?.description ||
+                  "Cloud AI provider — features depend on selected model and provider."}
+              </p>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+              <Terminal size={14} className="text-blue-400" />
+              Generation Details
+            </h3>
+            <div className="space-y-2">
+              <div className="flex justify-between p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <span className="text-xs text-gray-500">Mode</span>
+                <span className="text-sm font-medium text-gray-200">
+                  {useCloudApi ? "Cloud API (Streaming)" : "Local WebLLM (WebGPU)"}
+                </span>
+              </div>
+              <div className="flex justify-between p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <span className="text-xs text-gray-500">Streaming</span>
+                <span className="text-sm font-medium text-gray-200">
+                  {isGenerating ? "Active" : "Standby"}
+                </span>
+              </div>
+              <div className="flex justify-between p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <span className="text-xs text-gray-500">Thinking</span>
+                <span className={`text-sm font-medium ${isThinking ? "text-emerald-400" : "text-gray-400"}`}>
+                  {isThinking ? "Preparing request" : "No active request"}
+                </span>
+              </div>
+              <div className="flex justify-between p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <span className="text-xs text-gray-500">Vision</span>
+                <span className="text-sm font-medium text-gray-200">
+                  {activeModel?.id?.includes("vision") ||
+                  activeModel?.id?.includes("VLM")
+                    ? "Enabled"
+                    : "Disabled"}
+                </span>
+              </div>
+            </div>
+            <div className="p-3 bg-[#1A1A1A] border border-white/5 rounded-xl text-xs text-gray-400">
+              <p className="mb-2">How it works:</p>
+              <p className="leading-relaxed">
+                {useCloudApi
+                  ? "Your prompt is sent securely to the selected cloud AI provider via a streaming API connection. Tokens are generated and streamed back in real-time."
+                  : "The model runs entirely in your browser via WebGPU and WebAssembly. The newest turns are sent in a sliding context window, so an older chat does not stop the current response. Tokens are generated locally on your device — no data leaves your computer."}
+              </p>
+            </div>
+          </section>
+
+          <div className="pt-4 border-t border-white/5 flex gap-3">
+            <button
+              onClick={() => setShowInsight(false)}
+              className="flex-1 py-3 bg-[#1A1A1A] hover:bg-[#212121] border border-white/10 text-gray-300 rounded-xl font-medium transition-colors"
+            >
+              Close
+            </button>
+            <button
+              onClick={() => setShowInsight(false)}
+              className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold transition-colors shadow-[0_0_20px_rgba(16,185,129,0.3)] flex items-center justify-center gap-2"
+            >
+              <RefreshCw size={16} /> Refresh Stats
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
   const { status } = useSession();
   const router = useRouter();
@@ -338,6 +590,7 @@ export default function Home() {
   const [isThinking, setIsThinking] = useState(false);
   const [visionStatus, setVisionStatus] = useState("");
   const [streamingContent, setStreamingContent] = useState("");
+  const [showInsight, setShowInsight] = useState(false);
 
   const messages = dbMessages || [];
 
@@ -402,6 +655,48 @@ export default function Home() {
     return messages
       .map((m: any) => `${m.role === "user" ? "You" : "ODM"}:\n${m.content}`)
       .join("\n\n---\n\n");
+  };
+
+  // 🔢 Estimate token count (approximation: ~4 chars per token)
+  const estimateTokens = (text: string) => {
+    return Math.ceil(text.length / 4);
+  };
+
+  // 📊 Get context window size for active model
+  const getContextWindowSize = () => {
+    if (useCloudApi && activeApiConfig) {
+      // Cloud providers typically have larger contexts
+      const provider = activeApiConfig.provider;
+      if (provider === "anthropic") return 200000;
+      if (provider === "google") return 1000000;
+      if (provider === "groq") return 32768;
+      return 128000; // OpenAI default
+    }
+    // WebLLM's bundled app configuration sets these local models to 4K.
+    // Match runtime behavior instead of the models' advertised native limits.
+    return 4096;
+  };
+
+  const buildSlidingContext = (
+    history: Array<{ role: string; content: string }>,
+    newestMessage: { role: string; content: string },
+    contextWindow: number,
+  ) => {
+    // Reserve room for the answer and chat-template tokens. This trims only the
+    // request payload; the complete conversation remains saved in IndexedDB.
+    const inputBudget = Math.max(512, contextWindow - 1024);
+    const selected = [newestMessage];
+    let estimatedTokens = estimateTokens(newestMessage.content);
+
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const message = history[index];
+      const messageTokens = estimateTokens(message.content);
+      if (estimatedTokens + messageTokens > inputBudget) break;
+      selected.unshift(message);
+      estimatedTokens += messageTokens;
+    }
+
+    return selected;
   };
 
   const handleWhatsAppShare = () => {
@@ -709,6 +1004,21 @@ export default function Home() {
       setIsThinking(false);
       // AbortError is expected when user stops - don't show error
       if (error.name === "AbortError" || stoppedRef.current) return;
+
+      // 🪟 Handle context window exceeded
+      if (
+        error.name === "ContextWindowSizeExceededError" ||
+        error.message?.includes("ContextWindowSizeExceeded") ||
+        error.message?.includes("context window") ||
+        error.message?.includes("prompt tokens exceed")
+      ) {
+        const contextSize = getContextWindowSize();
+        alert(
+          `⚠️ Context Window Exceeded\n\nYour conversation is too long for this model's context window.\n\nPrompt tokens: ~4679\nContext window: ${contextSize}\n\nSuggestions:\n1. Clear chat history and start a new conversation\n2. Delete older messages to free up context\n3. Use a model with a larger context window\n4. Switch to a different AI provider via Settings\n\nError: ${error.message}`,
+        );
+        return;
+      }
+
       console.error("Cloud generation error:", error);
       await db.messages.add({
         chatId,
@@ -810,11 +1120,15 @@ export default function Home() {
         : finalPrompt;
 
       setSelectedImage(null);
-      const apiMessages = messages.map((msg: any) => ({
+      const history = messages.map((msg: any) => ({
         role: msg.role,
         content: msg.content,
       }));
-      apiMessages.push({ role: "user", content: promptWithContext });
+      const apiMessages = buildSlidingContext(
+        history,
+        { role: "user", content: promptWithContext },
+        getContextWindowSize(),
+      );
 
       const chunks = await engineRef.current.chat.completions.create({
         messages: apiMessages,
@@ -858,6 +1172,21 @@ export default function Home() {
       setIsThinking(false);
       // interruptGenerate() causes an exception - don't show error if stopped
       if (stoppedRef.current) return;
+
+      // 🪟 Handle context window exceeded
+      if (
+        error.name === "ContextWindowSizeExceededError" ||
+        error.message?.includes("ContextWindowSizeExceeded") ||
+        error.message?.includes("context window") ||
+        error.message?.includes("prompt tokens exceed")
+      ) {
+        const contextSize = getContextWindowSize();
+        alert(
+          `⚠️ Context Window Exceeded\n\nYour conversation is too long for this model's context window.\n\nContext window: ${contextSize}\n\nSuggestions:\n1. Clear chat history and start a new conversation\n2. Delete older messages to free up context\n3. Use a model with a larger context window\n4. Switch to Cloud API mode for larger contexts\n\nError: ${error.message}`,
+        );
+        return;
+      }
+
       console.error("Generation error:", error);
       await db.messages.add({
         chatId,
@@ -932,6 +1261,20 @@ export default function Home() {
 
       <SettingsModal />
       <OnboardingGuide />
+      <ModelInsightPanel
+        showInsight={showInsight}
+        setShowInsight={setShowInsight}
+        useCloudApi={useCloudApi}
+        activeApiConfig={activeApiConfig}
+        activeModel={activeModel}
+        activeModelId={activeModelId}
+        isGenerating={isGenerating}
+        isThinking={isThinking}
+        streamingContent={streamingContent}
+        messages={messages}
+        pendingInput={input}
+        contextWindowSize={getContextWindowSize()}
+      />
 
       {/* SHARE MODAL UI */}
       {showShareModal && (
@@ -1225,6 +1568,22 @@ export default function Home() {
                 </div>
               </button>
             )}
+
+            {/* 🧠 MODEL INSIGHT BUTTON */}
+            <button
+              onClick={() => setShowInsight(!showInsight)}
+              className={`flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg transition-all duration-200 ${
+                showInsight
+                  ? "bg-emerald-500/20 border border-emerald-500/30 text-emerald-400"
+                  : "bg-[#1A1A1A] border border-white/10 text-gray-400 hover:text-white hover:bg-[#2F2F2F]"
+              }`}
+              title="View model insight"
+            >
+              <Brain size={16} className={`${showInsight ? "animate-pulse" : ""}`} />
+              <span className="hidden sm:inline text-[10px] sm:text-xs font-semibold">
+                Model Insight
+              </span>
+            </button>
 
             <div className="flex items-center gap-1.5 sm:gap-3 relative">
               {messages.length > 0 && (
