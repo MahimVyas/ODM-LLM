@@ -22,6 +22,8 @@ import {
   Brain,
   DownloadCloud,
   Terminal,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -66,6 +68,7 @@ const Sidebar = memo(function Sidebar({
 
   // 🚀 Feedback Drawer States
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const [feedbackName, setFeedbackName] = useState("");
   const [feedbackEmail, setFeedbackEmail] = useState("");
   const [feedbackText, setFeedbackText] = useState("");
@@ -121,14 +124,146 @@ const Sidebar = memo(function Sidebar({
       className={cn(
         "relative h-full bg-[#171717] border-r border-white/5 shadow-2xl md:shadow-none transition-all duration-500 ease-in-out overflow-hidden shrink-0",
         // 🚀 Smoothly expands the sidebar width to push the main chat over
-        isFeedbackOpen
-          ? "w-[100vw] sm:w-[600px] md:w-[660px] lg:w-[800px]"
-          : "w-[260px]"
+        isCollapsed
+          ? "w-[68px]"
+          : isFeedbackOpen
+            ? "w-[100vw] sm:w-[600px] md:w-[660px] lg:w-[800px]"
+            : "w-[260px]"
       )}
     >
-      
+      {isCollapsed ? (
+        // --- COLLAPSED RAIL (icons only) ---
+        <div className="absolute inset-y-0 left-0 w-[68px] flex flex-col items-center h-full py-4 gap-2">
+          <button
+            onClick={() => setIsCollapsed(false)}
+            className="p-2 mb-2 text-gray-400 hover:text-white hover:bg-[#2F2F2F] rounded-lg transition-colors"
+            title="Expand sidebar"
+            aria-label="Expand sidebar"
+          >
+            <ChevronRight size={18} />
+          </button>
+
+          <button
+            onClick={() => onSelectChat(null)}
+            className="p-2.5 bg-gray-100 hover:bg-white text-[#171717] rounded-xl shadow-sm transition-colors"
+            title="New Chat"
+            aria-label="New Chat"
+          >
+            <Plus size={18} />
+          </button>
+
+          <button
+            onClick={() => {
+              setUseCloudApi(!useCloudApi);
+              if (useCloudApi) setShowApiSelector(true);
+            }}
+            className={cn(
+              "p-2.5 rounded-xl transition-colors",
+              useCloudApi
+                ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
+                : "bg-[#212121] border border-white/5 text-gray-400 hover:text-white hover:bg-[#2F2F2F]"
+            )}
+            title={useCloudApi ? "Cloud API (On)" : "Cloud API (Off)"}
+            aria-label="Toggle Cloud API"
+          >
+            <Cloud size={18} />
+          </button>
+
+          <button
+            onClick={() => setShowModelSelector(true)}
+            className="p-2.5 rounded-xl bg-[#212121] border border-white/5 text-gray-300 hover:text-white hover:bg-[#2F2F2F] transition-colors"
+            title="Select AI Engine"
+            aria-label="Select AI Engine"
+          >
+            <DownloadCloud size={18} className="text-emerald-400" />
+          </button>
+
+          <button
+            onClick={() => runAppleDiagnostics()}
+            className="p-2.5 rounded-xl bg-[#212121] border border-white/5 text-gray-300 hover:text-white hover:bg-[#2F2F2F] transition-colors"
+            title="Test GPU"
+            aria-label="Test GPU"
+          >
+            <Cpu size={18} className="text-red-400" />
+          </button>
+
+          <button
+            onClick={() => setShowInsight(!showInsight)}
+            className={cn(
+              "p-2.5 rounded-xl transition-colors",
+              showInsight
+                ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
+                : "bg-[#212121] border border-white/5 text-gray-400 hover:text-white hover:bg-[#2F2F2F]"
+            )}
+            title="Model Insight"
+            aria-label="Model Insight"
+          >
+            <Brain size={18} />
+          </button>
+
+          <button
+            onClick={() => onOpenLogs()}
+            className="relative p-2.5 rounded-xl bg-[#212121] border border-white/5 text-gray-300 hover:text-white hover:bg-[#2F2F2F] transition-colors"
+            title="Logs"
+            aria-label="Logs"
+          >
+            <Terminal size={18} className="text-amber-400" />
+            {logCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[9px] font-bold bg-amber-500 text-black rounded-full">
+                {logCount > 99 ? "99+" : logCount}
+              </span>
+            )}
+          </button>
+
+          <div className="flex-1" />
+
+          <button
+            onClick={toggleSettings}
+            className="p-2.5 rounded-xl text-gray-400 hover:bg-[#212121] hover:text-gray-200 transition-colors"
+            title="Settings"
+            aria-label="Settings"
+          >
+            <Settings size={18} />
+          </button>
+
+          {session ? (
+            <button
+              onClick={() => signOut({ callbackUrl: "/" })}
+              className="p-2.5 rounded-xl text-gray-400 hover:bg-[#212121] hover:text-red-400 transition-colors"
+              title="Log Out"
+              aria-label="Log Out"
+            >
+              <LogOut size={18} />
+            </button>
+          ) : (
+            <button
+              onClick={() => signIn("google", { callbackUrl: "/chat" })}
+              className="p-2.5 rounded-xl text-gray-400 hover:bg-[#212121] hover:text-gray-200 transition-colors"
+              title="Sign In"
+              aria-label="Sign In"
+            >
+              <LogIn size={18} />
+            </button>
+          )}
+        </div>
+      ) : (
+      <>
       {/* --- LEFT PANE (Original Sidebar, Always 260px) --- */}
       <div className="absolute inset-y-0 left-0 w-[260px] flex flex-col h-full p-3 sm:p-4">
+        {/* 🗂️ Collapse button */}
+        <div className="flex items-center justify-end mb-2">
+          <button
+            onClick={() => {
+              setIsCollapsed(true);
+              setIsFeedbackOpen(false);
+            }}
+            className="p-1.5 text-gray-400 hover:text-white hover:bg-[#2F2F2F] rounded-lg transition-colors"
+            title="Minimize sidebar"
+            aria-label="Minimize sidebar"
+          >
+            <ChevronLeft size={18} />
+          </button>
+        </div>
         {/* New Chat Button */}
         <button
           onClick={() => {
@@ -438,6 +573,8 @@ const Sidebar = memo(function Sidebar({
           </form>
         </div>
       </div>
+      </>
+      )}
 
     </aside>
   );

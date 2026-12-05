@@ -1397,13 +1397,13 @@ export default function Home() {
       {notice && (
         <div
           role="status"
-          className={`fixed top-4 right-4 z-[110] w-[min(24rem,calc(100vw-2rem))] max-h-[30vh] bg-[#242424] border rounded-xl p-3 pr-10 flex items-start gap-2 relative overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200 ${
+          className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[110] w-auto max-w-[min(32rem,calc(100vw-2rem))] max-h-[70vh] bg-[#242424] border rounded-xl p-3 pr-10 flex items-start gap-2 overflow-hidden animate-in fade-in zoom-in-95 duration-200 ${
             noticeIsError
               ? "border-red-500/40 shadow-[0_0_24px_rgba(239,68,68,0.18)]"
               : "border-white/15 shadow-xl"
           }`}
         >
-          <div className="flex-1 min-w-0 max-h-[calc(30vh-2rem)] overflow-y-auto whitespace-pre-line break-words text-xs leading-relaxed text-gray-100">
+          <div className="flex-1 min-w-0 max-h-[calc(70vh-2rem)] overflow-y-auto whitespace-pre-line break-words text-xs leading-relaxed text-gray-100">
             {notice}
           </div>
           <button
