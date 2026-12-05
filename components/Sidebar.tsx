@@ -15,7 +15,9 @@ import {
   LogIn,
   MessageSquareHeart,
   X,
-  Send
+  Send,
+  Cloud,
+  Key,
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -27,9 +29,21 @@ function cn(...inputs: ClassValue[]) {
 const Sidebar = memo(function Sidebar({
   currentChatId,
   onSelectChat,
+  useCloudApi,
+  setUseCloudApi,
+  apiConfigs,
+  activeApiConfig,
+  setActiveApiConfig,
+  setShowApiSelector,
 }: {
   currentChatId: string | null;
   onSelectChat: (id: string | null) => void;
+  useCloudApi: boolean;
+  setUseCloudApi: (v: boolean) => void;
+  apiConfigs: any[];
+  activeApiConfig: any | null;
+  setActiveApiConfig: (c: any | null) => void;
+  setShowApiSelector: (v: boolean) => void;
 }) {
   const { data: session } = useSession();
   const toggleSettings = useUIStore((state: any) => state.toggleSettings);
@@ -112,6 +126,52 @@ const Sidebar = memo(function Sidebar({
             New Chat
           </span>
         </button>
+
+        {/* ☁️ Cloud API Toggle */}
+        <button
+          onClick={() => {
+            setUseCloudApi(!useCloudApi);
+            if (useCloudApi) setShowApiSelector(true);
+          }}
+          className={`flex items-center justify-between w-full p-3 rounded-xl transition-colors mb-6 ${
+            useCloudApi
+              ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
+              : "bg-[#212121] border border-white/5 text-gray-400 hover:text-white hover:bg-[#2F2F2F]"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <Cloud size={18} />
+            {useCloudApi ? "Cloud API (On)" : "Cloud API (Off)"}
+          </span>
+          {useCloudApi && activeApiConfig && (
+            <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full">
+              {activeApiConfig.name}
+            </span>
+          )}
+          {useCloudApi && !activeApiConfig && apiConfigs.length > 0 && (
+            <span className="text-[10px] bg-white/10 text-gray-300 px-2 py-0.5 rounded-full">
+              Select API
+            </span>
+          )}
+        </button>
+
+        {useCloudApi && !activeApiConfig && apiConfigs.length > 0 && (
+          <button
+            onClick={() => setShowApiSelector(true)}
+            className="w-full p-3 rounded-xl bg-[#212121] border border-white/5 text-gray-300 text-sm mb-6 hover:text-white hover:bg-[#2F2F2F] transition-colors flex items-center justify-center gap-2"
+          >
+            <Key size={16} /> Select API Provider
+          </button>
+        )}
+
+        {useCloudApi && apiConfigs.length === 0 && (
+          <button
+            onClick={() => setShowApiSelector(true)}
+            className="w-full p-3 rounded-xl bg-[#212121] border border-white/5 text-gray-300 text-sm mb-6 hover:text-white hover:bg-[#2F2F2F] transition-colors flex items-center justify-center gap-2"
+          >
+            <Key size={16} /> Configure API
+          </button>
+        )}
 
         {/* Chat List */}
         <div className="flex-1 overflow-y-auto space-y-1 pr-1 custom-scrollbar">

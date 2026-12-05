@@ -748,6 +748,12 @@ export default function Home() {
             setCurrentChatId(id);
             setIsMobileMenuOpen(false);
           }}
+          useCloudApi={useCloudApi}
+          setUseCloudApi={setUseCloudApi}
+          apiConfigs={apiConfigs}
+          activeApiConfig={activeApiConfig}
+          setActiveApiConfig={setActiveApiConfig}
+          setShowApiSelector={setShowApiSelector}
         />
       </div>
 
@@ -1047,41 +1053,6 @@ export default function Home() {
                 >
                   Test GPU
                 </button>
-              )}
-
-              {/* ☁️ CLOUD API MODE TOGGLE */}
-              {(!engineRef.current || useCloudApi) && (
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setUseCloudApi(!useCloudApi);
-                      if (useCloudApi) setShowApiSelector(true);
-                    }}
-                    className={`text-[10px] sm:text-xs font-semibold px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg transition ${
-                      useCloudApi
-                        ? "bg-emerald-500/20 border border-emerald-500/30 text-emerald-400"
-                        : "bg-gray-100/10 border border-white/10 text-gray-400 hover:text-white hover:bg-[#2F2F2F]"
-                    }`}
-                  >
-                    {useCloudApi ? "☁️ Cloud" : "☁️ Cloud API"}
-                  </button>
-                  {useCloudApi && !activeApiConfig && apiConfigs.length > 0 && (
-                    <button
-                      onClick={() => setShowApiSelector(true)}
-                      className="text-[10px] sm:text-xs font-semibold bg-[#2F2F2F] border border-white/10 text-gray-300 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg hover:text-white hover:bg-[#3F3F3F] transition"
-                    >
-                      Select API
-                    </button>
-                  )}
-                  {useCloudApi && apiConfigs.length === 0 && (
-                    <button
-                      onClick={() => setShowApiSelector(true)}
-                      className="text-[10px] sm:text-xs font-semibold bg-[#2F2F2F] border border-white/10 text-gray-300 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg hover:text-white hover:bg-[#3F3F3F] transition"
-                    >
-                      Configure API
-                    </button>
-                  )}
-                </div>
               )}
 
               {/* 🚀 LOGIC: Load Engine Button now triggers the sophisticated modal */}
