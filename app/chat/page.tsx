@@ -20,10 +20,11 @@ import {
   FileText,
   MonitorSmartphone,
   ArrowLeft,
+  Key,
 } from "lucide-react";
 import { CreateWebWorkerMLCEngine } from "@mlc-ai/web-llm";
 import ReactMarkdown from "react-markdown";
-import { db } from "@/lib/db";
+import { db, type ApiConfig } from "@/lib/db";
 import { useLiveQuery } from "dexie-react-hooks";
 import Sidebar from "@/components/Sidebar";
 import SettingsModal from "@/components/SettingsModal";
@@ -209,6 +210,12 @@ export default function Home() {
   const [showModelSelector, setShowModelSelector] = useState(false);
   const [installedModels, setInstalledModels] = useState<string[]>([]);
 
+  // ☁️ NEW: Cloud API Mode States
+  const [useCloudApi, setUseCloudApi] = useState(false);
+  const [apiConfigs, setApiConfigs] = useState<ApiConfig[]>([]);
+  const [activeApiConfig, setActiveApiConfig] = useState<ApiConfig | null>(null);
+  const [showApiSelector, setShowApiSelector] = useState(false);
+
   useEffect(() => {
     if (status === "unauthenticated") {
       router.push("/");
@@ -271,6 +278,22 @@ export default function Home() {
     };
 
     scanCacheAndInit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ☁️ Load API configurations from IndexedDB
+  useEffect(() => {
+    const loadApiConfigs = async () => {
+      try {
+        const configs = await db.apiConfigs.orderBy("createdAt").reverse().toArray();
+        setApiConfigs(configs);
+        const active = configs.find((c) => c.isActive);
+        if (active) setActiveApiConfig(active);
+      } catch (e) {
+        console.error("Failed to load API configs:", e);
+      }
+    };
+    loadApiConfigs();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -460,7 +483,129 @@ export default function Home() {
     }
   };
 
+  // ☁️ NEW: Send message via cloud API provider
+  const handleSendCloud = async () => {
+    if (!input.trim() && !selectedImage) return;
+    if (!activeApiConfig) {
+      alert("No active API configuration. Please add one in Settings.");
+      return;
+    }
+
+    setIsGenerating(true);
+    let chatId = currentChatId;
+
+    if (!chatId) {
+      chatId = crypto.randomUUID();
+      await db.chats.add({
+        id: chatId,
+        title: input.slice(0, 30) || "New Chat",
+        updatedAt: Date.now(),
+      });
+      setCurrentChatId(chatId);
+    }
+
+    const finalPrompt = input || "What do you see in this image?";
+    await db.messages.add({
+      chatId,
+      role: "user" as const,
+      content: finalPrompt,
+      hasImage: !!selectedImage,
+    });
+    setInput("");
+    setSelectedImage(null);
+
+    try {
+      const apiMessages = messages.map((msg: any) => ({
+        role: msg.role,
+        content: msg.content,
+      }));
+      apiMessages.push({ role: "user", content: finalPrompt });
+
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: activeApiConfig.provider as any,
+          apiKey: activeApiConfig.apiKey,
+          model: activeApiConfig.model,
+          baseUrl: activeApiConfig.baseUrl,
+          messages: apiMessages,
+          temperature: 0.7,
+          stream: true,
+        }),
+      });
+
+      if (!response.ok || !response.body) {
+        const errorText = await response.text().catch(() => "");
+        throw new Error(errorText || `Provider error: ${response.status}`);
+      }
+
+      let fullReply = "";
+      setStreamingContent("");
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || ""; // keep incomplete line in buffer
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data: ")) continue;
+          const data = trimmed.slice(6);
+          if (data === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(data);
+            // OpenAI-compatible delta
+            const delta = parsed.choices?.[0]?.delta?.content || "";
+            // Anthropic delta
+            const anthropicDelta = parsed.delta?.text || "";
+            // Google text
+            const googleText = parsed.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            const content = delta || anthropicDelta || googleText;
+            if (content) {
+              fullReply += content;
+              setStreamingContent(fullReply);
+            }
+          } catch {
+            // ignore parse errors on partial lines
+          }
+        }
+      }
+
+      await db.messages.add({
+        chatId,
+        role: "assistant",
+        content: fullReply,
+        hasImage: false,
+      });
+      await db.chats.update(chatId, { updatedAt: Date.now() });
+    } catch (error) {
+      console.error("Cloud generation error:", error);
+      await db.messages.add({
+        chatId,
+        role: "assistant",
+        content: "Error generating response.",
+        hasImage: false,
+      });
+    } finally {
+      setIsGenerating(false);
+      setStreamingContent("");
+    }
+  };
+
   const handleSend = async () => {
+    // ☁️ Route to cloud API if enabled
+    if (useCloudApi) {
+      return handleSendCloud();
+    }
+
     if (!input.trim() && !selectedImage) return;
     if (!engineRef.current) return;
 
@@ -742,6 +887,102 @@ export default function Home() {
         </div>
       )}
 
+      {/* ☁️ NEW: THE API SELECTOR MODAL */}
+      {showApiSelector && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-2xl bg-[#2F2F2F] border border-white/10 rounded-3xl shadow-2xl p-6 sm:p-8 flex flex-col max-h-[90vh]">
+            <div className="flex justify-between items-start mb-6">
+              <div>
+                <h2 className="text-xl font-bold text-white mb-1">
+                  Select Cloud API
+                </h2>
+                <p className="text-sm text-gray-400">
+                  Choose an API provider for cloud-based inference.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowApiSelector(false)}
+                className="p-2 text-gray-400 hover:text-white bg-[#212121] border border-white/5 rounded-full transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 mb-6 pr-2">
+              {apiConfigs.length === 0 ? (
+                <div className="text-center py-8">
+                  <p className="text-gray-400 text-sm mb-4">
+                    No API configurations found.
+                  </p>
+                  <button
+                    onClick={() => {
+                      setShowApiSelector(false);
+                    }}
+                    className="text-sm bg-gray-100 hover:bg-white text-[#212121] px-4 py-2 rounded-lg font-semibold transition"
+                  >
+                    Go to Settings
+                  </button>
+                </div>
+              ) : (
+                apiConfigs.map((config) => (
+                  <button
+                    key={config.id}
+                    onClick={() => {
+                      setActiveApiConfig(config);
+                      setShowApiSelector(false);
+                    }}
+                    className={`w-full text-left p-4 rounded-2xl border transition-all ${activeApiConfig?.id === config.id ? "bg-[#3F3F3F] border-emerald-500/50 shadow-inner" : "bg-[#212121] border-white/5 hover:border-white/20"}`}
+                  >
+                    <div className="flex justify-between items-start mb-3">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="font-bold text-white text-base">
+                          {config.name}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 bg-gray-700 text-gray-300 rounded-full font-medium tracking-wide uppercase">
+                          {config.provider}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 bg-gray-700 text-gray-300 rounded-full font-medium tracking-wide uppercase">
+                          {config.model}
+                        </span>
+                        {config.isActive && (
+                          <span className="text-[10px] px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full flex items-center gap-1 font-semibold uppercase tracking-wide">
+                            <Check size={10} strokeWidth={3} /> Active
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-mono font-medium text-gray-400 bg-black/40 px-2 py-1 rounded-lg shrink-0">
+                        {config.baseUrl || "Default"}
+                      </span>
+                    </div>
+                    <p className="text-sm text-gray-400 leading-relaxed">
+                      Cloud AI via {config.provider} •
+                      {config.isActive ? "Currently active" : "Click to activate"}
+                    </p>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="flex gap-3 pt-4 border-t border-white/5">
+              <button
+                onClick={() => setShowApiSelector(false)}
+                className="flex-1 py-3 bg-[#212121] hover:bg-[#1A1A1A] border border-white/5 text-white rounded-xl font-semibold transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  setShowApiSelector(false);
+                }}
+                className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold flex items-center justify-center gap-2 transition-colors shadow-sm"
+              >
+                <Key size={18} /> Use Cloud API
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="flex-1 flex flex-col relative min-w-0 h-full w-full">
         <header className="shrink-0 sticky top-0 w-full z-20 bg-[#212121] border-b border-white/5 relative">
           <div className="max-w-4xl mx-auto px-2 sm:px-4 py-3 flex items-center justify-between">
@@ -757,9 +998,11 @@ export default function Home() {
                   ODM<span className="text-gray-500">.</span>
                 </h1>
                 <p className="text-[10px] sm:text-xs text-gray-400 font-medium hidden sm:block">
-                  {engineRef.current
-                    ? "AI Active - Secure & Local"
-                    : "AI Offline"}
+                  {useCloudApi
+                    ? `☁️ Cloud API - ${activeApiConfig?.name || "Configuring..."}`
+                    : engineRef.current
+                      ? "AI Active - Secure & Local"
+                      : "AI Offline"}
                 </p>
               </div>
             </div>
@@ -804,6 +1047,41 @@ export default function Home() {
                 >
                   Test GPU
                 </button>
+              )}
+
+              {/* ☁️ CLOUD API MODE TOGGLE */}
+              {(!engineRef.current || useCloudApi) && (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setUseCloudApi(!useCloudApi);
+                      if (useCloudApi) setShowApiSelector(true);
+                    }}
+                    className={`text-[10px] sm:text-xs font-semibold px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg transition ${
+                      useCloudApi
+                        ? "bg-emerald-500/20 border border-emerald-500/30 text-emerald-400"
+                        : "bg-gray-100/10 border border-white/10 text-gray-400 hover:text-white hover:bg-[#2F2F2F]"
+                    }`}
+                  >
+                    {useCloudApi ? "☁️ Cloud" : "☁️ Cloud API"}
+                  </button>
+                  {useCloudApi && !activeApiConfig && apiConfigs.length > 0 && (
+                    <button
+                      onClick={() => setShowApiSelector(true)}
+                      className="text-[10px] sm:text-xs font-semibold bg-[#2F2F2F] border border-white/10 text-gray-300 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg hover:text-white hover:bg-[#3F3F3F] transition"
+                    >
+                      Select API
+                    </button>
+                  )}
+                  {useCloudApi && apiConfigs.length === 0 && (
+                    <button
+                      onClick={() => setShowApiSelector(true)}
+                      className="text-[10px] sm:text-xs font-semibold bg-[#2F2F2F] border border-white/10 text-gray-300 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg hover:text-white hover:bg-[#3F3F3F] transition"
+                    >
+                      Configure API
+                    </button>
+                  )}
+                </div>
               )}
 
               {/* 🚀 LOGIC: Load Engine Button now triggers the sophisticated modal */}
@@ -879,9 +1157,13 @@ export default function Home() {
                 How can I help you today?
               </h2>
               <p className="text-sm text-center font-medium">
-                {engineRef.current
-                  ? "AI loaded. Upload an image or send a prompt."
-                  : "Initialize AI engine to begin."}
+                {useCloudApi
+                  ? activeApiConfig
+                    ? "Cloud API ready. Send a message to begin."
+                    : "Select a cloud API configuration to begin."
+                  : engineRef.current
+                    ? "AI loaded. Upload an image or send a prompt."
+                    : "Initialize AI engine to begin."}
               </p>
             </div>
           ) : (
@@ -928,7 +1210,7 @@ export default function Home() {
           {/* 🚀 FIX: Added smooth slide-up animation. Hidden when engineRef is null! */}
           <div
             className={`max-w-3xl mx-auto relative transform transition-all duration-700 ease-out ${
-              engineRef.current
+              engineRef.current || (useCloudApi && activeApiConfig)
                 ? "translate-y-0 opacity-100"
                 : "translate-y-24 opacity-0 pointer-events-none"
             }`}
@@ -958,11 +1240,15 @@ export default function Home() {
                 ref={fileInputRef}
                 onChange={handleImageUpload}
                 className="hidden"
-                disabled={!engineRef.current}
+                disabled={
+                  !engineRef.current && !(useCloudApi && activeApiConfig)
+                }
               />
               <button
                 onClick={() => fileInputRef.current?.click()}
-                disabled={!engineRef.current}
+                disabled={
+                  !engineRef.current && !(useCloudApi && activeApiConfig)
+                }
                 className="p-3 mb-0.5 ml-1 text-gray-400 hover:text-gray-100 hover:bg-[#3F3F3F] rounded-full transition-all disabled:hover:bg-transparent"
               >
                 <ImageIcon size={22} />
@@ -979,7 +1265,10 @@ export default function Home() {
                   }
                 }}
                 placeholder="Message ODM..."
-                disabled={isGenerating || !engineRef.current}
+                disabled={
+                  isGenerating ||
+                  (!engineRef.current && !(useCloudApi && activeApiConfig))
+                }
                 rows={1}
                 className="flex-1 max-h-32 min-h-[44px] bg-transparent text-gray-100 placeholder-gray-500 px-2 py-3 focus:outline-none resize-none disabled:opacity-50"
               />
@@ -989,7 +1278,7 @@ export default function Home() {
                 disabled={
                   (!input.trim() && !selectedImage) ||
                   isGenerating ||
-                  !engineRef.current
+                  (!engineRef.current && !(useCloudApi && activeApiConfig))
                 }
                 className="p-3 mb-0.5 mr-1 bg-gray-100 text-[#212121] rounded-full hover:bg-white disabled:opacity-50 transition-colors shadow-sm"
               >

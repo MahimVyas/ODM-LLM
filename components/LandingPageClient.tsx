@@ -7,8 +7,7 @@ import {
   Eye,
   ArrowRight,
   Code,
-  Linkedin,
-  Github,
+  Mail,
   Terminal,
   Layers,
 } from "lucide-react";
@@ -193,7 +192,7 @@ export default function LandingPageClient() {
               className="p-2.5 bg-[#2F2F2F] border border-white/5 rounded-xl text-gray-400 hover:text-white hover:bg-[#3F3F3F] transition-all hover:scale-105"
               title="LinkedIn"
             >
-              <Linkedin size={20} />
+              <Mail size={20} />
             </a>
             <a
               href="https://github.com/MahimVyas"
@@ -202,7 +201,7 @@ export default function LandingPageClient() {
               className="p-2.5 bg-[#2F2F2F] border border-white/5 rounded-xl text-gray-400 hover:text-white hover:bg-[#3F3F3F] transition-all hover:scale-105"
               title="GitHub"
             >
-              <Github size={20} />
+              <Code size={20} />
             </a>
             <a
               href="https://leetcode.com/u/mahimvyas/"
