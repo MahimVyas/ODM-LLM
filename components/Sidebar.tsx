@@ -21,6 +21,7 @@ import {
   Cpu,
   Brain,
   DownloadCloud,
+  Terminal,
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -42,6 +43,8 @@ const Sidebar = memo(function Sidebar({
   runAppleDiagnostics,
   setShowInsight,
   showInsight,
+  onOpenLogs,
+  logCount,
 }: {
   currentChatId: string | null;
   onSelectChat: (id: string | null) => void;
@@ -55,6 +58,8 @@ const Sidebar = memo(function Sidebar({
   runAppleDiagnostics: () => void;
   setShowInsight: (v: boolean) => void;
   showInsight: boolean;
+  onOpenLogs: () => void;
+  logCount: number;
 }) {
   const { data: session } = useSession();
   const toggleSettings = useUIStore((state: any) => state.toggleSettings);
@@ -223,6 +228,24 @@ const Sidebar = memo(function Sidebar({
             <Brain size={18} />
             <span className="text-sm font-medium">Model Insight</span>
           </span>
+        </button>
+
+        <button
+          onClick={() => {
+            onOpenLogs();
+            setIsFeedbackOpen(false);
+          }}
+          className="flex items-center justify-between w-full p-3 rounded-xl bg-[#212121] border border-white/5 text-gray-300 hover:text-white hover:bg-[#2F2F2F] transition-colors mb-3"
+        >
+          <span className="flex items-center gap-2">
+            <Terminal size={18} className="text-amber-400" />
+            <span className="text-sm font-medium">Logs</span>
+          </span>
+          {logCount > 0 && (
+            <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full font-semibold">
+              {logCount}
+            </span>
+          )}
         </button>
 
         {/* Chat List */}

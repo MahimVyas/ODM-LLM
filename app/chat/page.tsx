@@ -42,7 +42,15 @@ import OnboardingGuide from "@/components/OnboardingGuide";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
-const NOTICE_DURATION_MS = 8000;
+const NOTICE_DURATION_MS = 5000;
+
+type LogEntry = {
+  id: string;
+  level: "info" | "error" | "warn";
+  message: string;
+  detail?: string;
+  timestamp: number;
+};
 
 const MessageItem = memo(
   ({
@@ -507,21 +515,47 @@ export default function Home() {
   const [showInsight, setShowInsight] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeIsError, setNoticeIsError] = useState(false);
-  const [noticeRemainingMs, setNoticeRemainingMs] = useState(8000);
+  const [noticeRemainingMs, setNoticeRemainingMs] = useState(NOTICE_DURATION_MS);
   const noticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeExpiryRef = useRef<number>(0);
 
-  const showNotice = useCallback((message: string, isError = false) => {
-    if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
-    setNotice(message);
-    setNoticeIsError(isError);
-    noticeExpiryRef.current = Date.now() + NOTICE_DURATION_MS;
-    setNoticeRemainingMs(NOTICE_DURATION_MS);
-    noticeTimeoutRef.current = setTimeout(() => {
-      setNotice(null);
-      setNoticeRemainingMs(0);
-    }, NOTICE_DURATION_MS);
-  }, []);
+  // 📋 Logs store (captured errors, warnings and info messages)
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [showLogs, setShowLogs] = useState(false);
+
+  const addLog = useCallback(
+    (level: LogEntry["level"], message: string, detail?: string) => {
+      setLogs((prev) =>
+        [
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            level,
+            message,
+            detail,
+            timestamp: Date.now(),
+          },
+          ...prev,
+        ].slice(0, 500),
+      );
+    },
+    [],
+  );
+
+  const showNotice = useCallback(
+    (message: string, isError = false) => {
+      addLog(isError ? "error" : "info", message);
+      if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
+      setNotice(message);
+      setNoticeIsError(isError);
+      noticeExpiryRef.current = Date.now() + NOTICE_DURATION_MS;
+      setNoticeRemainingMs(NOTICE_DURATION_MS);
+      noticeTimeoutRef.current = setTimeout(() => {
+        setNotice(null);
+        setNoticeRemainingMs(0);
+      }, NOTICE_DURATION_MS);
+    },
+    [addLog],
+  );
 
   // ⏳ Tick the on-screen notice countdown while it is visible
   useEffect(() => {
@@ -566,6 +600,27 @@ export default function Home() {
       window.alert = browserAlert;
     };
   }, [showNotice]);
+
+  // 📋 Capture uncaught errors and unhandled promise rejections into the logs
+  useEffect(() => {
+    const onError = (event: ErrorEvent) => {
+      addLog("error", event.message || "Uncaught error", event.error?.stack);
+    };
+    const onRejection = (event: PromiseRejectionEvent) => {
+      const reason: any = event.reason;
+      addLog(
+        "error",
+        reason?.message ? String(reason.message) : String(reason),
+        reason?.stack,
+      );
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, [addLog]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -1318,6 +1373,8 @@ export default function Home() {
           runAppleDiagnostics={runAppleDiagnostics}
           setShowInsight={setShowInsight}
           showInsight={showInsight}
+          onOpenLogs={() => setShowLogs(true)}
+          logCount={logs.length}
         />
       </div>
 
@@ -1340,13 +1397,13 @@ export default function Home() {
       {notice && (
         <div
           role="status"
-          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[110] w-[min(34rem,calc(100vw-2rem))] bg-[#242424] border rounded-xl p-4 flex items-start gap-3 relative ${
+          className={`fixed top-4 right-4 z-[110] w-[min(24rem,calc(100vw-2rem))] max-h-[30vh] bg-[#242424] border rounded-xl p-3 pr-10 flex items-start gap-2 relative overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200 ${
             noticeIsError
               ? "border-red-500/40 shadow-[0_0_24px_rgba(239,68,68,0.18)]"
               : "border-white/15 shadow-xl"
           }`}
         >
-          <div className="flex-1 min-w-0 whitespace-pre-line text-sm leading-relaxed text-gray-100">
+          <div className="flex-1 min-w-0 max-h-[calc(30vh-2rem)] overflow-y-auto whitespace-pre-line break-words text-xs leading-relaxed text-gray-100">
             {notice}
           </div>
           <button
@@ -1355,21 +1412,103 @@ export default function Home() {
               setNotice(null);
               setNoticeRemainingMs(0);
             }}
-            className="shrink-0 p-1 text-gray-400 hover:text-white hover:bg-white/10 rounded-md"
+            className="absolute top-2 right-2 shrink-0 p-1 text-gray-400 hover:text-white hover:bg-white/10 rounded-md"
             aria-label="Dismiss notification"
             title="Close"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
           {/* ⏳ Countdown progress bar at the bottom of the notice */}
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/5 rounded-b-xl overflow-hidden rounded-t-xl">
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/5 overflow-hidden">
             <div
-              className="h-full rounded-b-xl transition-[width] duration-100 ease-linear"
+              className="h-full transition-[width] duration-100 ease-linear"
               style={{
                 width: `${notice ? Math.max(0, (noticeRemainingMs / NOTICE_DURATION_MS) * 100) : 0}%`,
                 backgroundColor: noticeIsError ? "#ef4444" : "#10b981",
               }}
             />
+          </div>
+        </div>
+      )}
+
+      {/* 📋 FULL-SCREEN LOGS VIEW (opens over the chat) */}
+      {showLogs && (
+        <div className="fixed inset-0 z-[120] bg-[#171717] flex flex-col">
+          <div className="flex items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-[#1A1A1A] shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20">
+                <Terminal size={18} />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-white tracking-tight">Logs</h2>
+                <p className="text-[11px] text-gray-500">
+                  {logs.length} {logs.length === 1 ? "entry" : "entries"} • errors, warnings and details
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setLogs([])}
+                className="px-3 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors"
+              >
+                Clear
+              </button>
+              <button
+                onClick={() => setShowLogs(false)}
+                className="p-2 text-gray-400 hover:text-white hover:bg-[#2F2F2F] rounded-full transition-colors"
+                aria-label="Close logs"
+                title="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-2 font-mono text-xs">
+            {logs.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center text-gray-600">
+                <Terminal size={32} className="mb-3" />
+                <p className="text-sm font-semibold uppercase tracking-wider">No logs yet</p>
+                <p className="text-[11px] mt-1">Errors and messages will appear here.</p>
+              </div>
+            ) : (
+              logs.map((log) => (
+                <div
+                  key={log.id}
+                  className={`rounded-lg border p-3 ${
+                    log.level === "error"
+                      ? "bg-red-500/5 border-red-500/20"
+                      : log.level === "warn"
+                        ? "bg-amber-500/5 border-amber-500/20"
+                        : "bg-[#1f1f1f] border-white/5"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                        log.level === "error"
+                          ? "bg-red-500/15 text-red-400"
+                          : log.level === "warn"
+                            ? "bg-amber-500/15 text-amber-400"
+                            : "bg-emerald-500/15 text-emerald-400"
+                      }`}
+                    >
+                      {log.level}
+                    </span>
+                    <span className="text-[10px] text-gray-500">
+                      {new Date(log.timestamp).toLocaleTimeString()}
+                    </span>
+                  </div>
+                  <div className="text-gray-200 whitespace-pre-wrap break-words leading-relaxed">
+                    {log.message}
+                  </div>
+                  {log.detail && (
+                    <pre className="mt-2 p-2 bg-black/40 rounded text-[10px] text-gray-400 overflow-x-auto whitespace-pre-wrap break-words">
+                      {log.detail}
+                    </pre>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}
