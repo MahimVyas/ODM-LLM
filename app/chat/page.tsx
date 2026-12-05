@@ -218,6 +218,8 @@ export default function Home() {
   const [apiConfigs, setApiConfigs] = useState<ApiConfig[]>([]);
   const [activeApiConfig, setActiveApiConfig] = useState<ApiConfig | null>(null);
   const [showApiSelector, setShowApiSelector] = useState(false);
+  const [localInitFailed, setLocalInitFailed] = useState(false);
+  const [localInitError, setLocalInitError] = useState("");
 
   useEffect(() => {
     if (status === "unauthenticated") {
@@ -541,8 +543,9 @@ export default function Home() {
         msg.includes("quota") ||
         msg.includes("storage")
       ) {
-        alert(
-          `❌ Storage Quota Exceeded\n\nYour browser has run out of storage space for AI model weights.\n\nPlease:\n1. Go to Settings → "Clear Cache" to free up space\n2. Try a smaller model\n3. Or switch to Cloud API mode instead\n\nError: ${msg}`,
+        setLocalInitFailed(true);
+        setLocalInitError(
+          `Storage Quota Exceeded\n\nYour browser has run out of storage space for AI model weights.\n\nPlease:\n1. Go to Settings → "Clear Cache" to free up space\n2. Try a smaller model\n3. Or switch to Cloud API mode instead\n\nError: ${msg}`,
         );
       }
       // 🌐 Handle HuggingFace download / network errors — offer Cloud API fallback
@@ -553,22 +556,15 @@ export default function Home() {
         msg.includes("TypeError") ||
         msg.includes("network")
       ) {
-        const hasConfigs = apiConfigs.length > 0;
-        const choice = confirm(
-          `❌ Model Download Failed\n\nUnable to download model weights from HuggingFace.\n\nThis is usually caused by CORS restrictions or network issues blocking the download.\n\nWould you like to use Cloud API mode instead?\n\n${hasConfigs ? "Yes = Switch to Cloud API now\nNo = Stay on Local mode (you can add API keys in Settings)" : "No API configurations found. You'll need to add one in Settings first.\n\nNo = Stay on Local mode"}\n\nError: ${msg}`,
+        setLocalInitFailed(true);
+        setLocalInitError(
+          `Model Download Failed\n\nUnable to download model weights from HuggingFace due to CORS or network restrictions.\n\nUse Cloud API mode instead — no model download required.\n\nError: ${msg}`,
         );
-
-        if (choice && hasConfigs) {
-          setUseCloudApi(true);
-          setShowApiSelector(true);
-        } else if (choice && !hasConfigs) {
-          setUseCloudApi(true);
-          // SettingsModal handles adding API configs
-        }
       }
       // ⚙️ WebGPU / other errors
       else {
-        alert(
+        setLocalInitFailed(true);
+        setLocalInitError(
           `Initialization Failed: ${msg || "Your device may not support WebGPU. Please check the browser console for details."}`,
         );
       }
@@ -1201,6 +1197,68 @@ export default function Home() {
             </div>
           </div>
         </header>
+
+        {/* ☁️ Local Init Failed Banner — Prominent Cloud API Fallback */}
+        {localInitFailed && (
+          <div className="absolute top-28 left-1/2 -translate-x-1/2 w-[90%] max-w-md bg-red-500/10 border border-red-500/20 rounded-2xl p-6 shadow-2xl z-20 animate-in fade-in zoom-in duration-300">
+            <div className="flex items-start gap-3">
+              <div className="bg-red-500/20 rounded-lg p-2 shrink-0">
+                <X size={20} className="text-red-400" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-bold text-red-300 mb-1 flex items-center gap-2">
+                  <div className="flex h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+                  Local Model Init Failed
+                </h3>
+                <p className="text-xs text-red-200/80 leading-relaxed mb-3 whitespace-pre-wrap">
+                  {localInitError}
+                </p>
+                <div className="flex gap-2">
+                  {apiConfigs.length > 0 ? (
+                    <>
+                      <button
+                        onClick={() => {
+                          setLocalInitFailed(false);
+                          setUseCloudApi(true);
+                          setShowApiSelector(true);
+                        }}
+                        className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold flex items-center justify-center gap-2 transition-colors shadow-sm"
+                      >
+                        <Key size={16} />
+                        <span className="hidden sm:inline">Use Cloud API</span>
+                      </button>
+                      <button
+                        onClick={() => setLocalInitFailed(false)}
+                        className="px-4 py-2.5 bg-[#1A1A1A] hover:bg-[#212121] border border-white/10 text-gray-300 rounded-xl font-medium transition-colors"
+                      >
+                        Dismiss
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => {
+                          setLocalInitFailed(false);
+                          setUseCloudApi(true);
+                        }}
+                        className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold flex items-center justify-center gap-2 transition-colors shadow-sm"
+                      >
+                        <Key size={16} />
+                        <span className="hidden sm:inline">Configure Cloud API</span>
+                      </button>
+                      <button
+                        onClick={() => setLocalInitFailed(false)}
+                        className="px-4 py-2.5 bg-[#1A1A1A] hover:bg-[#212121] border border-white/10 text-gray-300 rounded-xl font-medium transition-colors"
+                      >
+                        Dismiss
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {isEngineLoading && (
           <div className="absolute top-28 left-1/2 -translate-x-1/2 w-[90%] max-w-md bg-[#2F2F2F] border border-white/10 rounded-2xl p-6 shadow-2xl z-20 animate-in fade-in zoom-in duration-300">
