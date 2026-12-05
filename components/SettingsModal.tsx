@@ -225,103 +225,122 @@ export default function SettingsModal() {
   const activeConfig = apiConfigs.find((c) => c.isActive);
 
   return (
-    <div className="fixed inset-0 z-[100] overflow-y-auto p-4 sm:p-6 bg-black/80 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 sm:p-8 bg-black/80 backdrop-blur-sm overflow-y-auto">
       <div
-        className="w-full max-w-2xl bg-[#212121] border border-white/10 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200"
-        style={{ maxHeight: "calc(100vh - 2rem)" }}
+        className="w-full max-w-xl bg-[#171717] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-300"
+        style={{ maxHeight: "calc(100vh - 4rem)" }}
       >
-        {/* Header (fixed at top) */}
-        <div className="flex items-center justify-between p-6 border-b border-white/5 bg-[#1A1A1A] shrink-0">
+        {/* Header */}
+        <div className="flex items-center justify-between p-6 border-b border-white/5 bg-[#171717]/80 shrink-0 backdrop-blur-md">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-[#2F2F2F] text-gray-100 rounded-xl border border-white/10">
+            <div className="p-2.5 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)]">
               <Database size={20} />
             </div>
-            <h2 className="text-xl font-semibold text-white tracking-tight">Settings</h2>
+            <h2 className="text-xl font-bold text-white tracking-tight">Settings</h2>
           </div>
           <button
             onClick={toggleSettings}
-            className="p-2 text-gray-400 hover:text-white hover:bg-[#3F3F3F] rounded-full transition-colors"
+            className="p-2 text-gray-400 hover:text-white hover:bg-[#212121] rounded-full transition-all duration-200"
           >
             <X size={20} />
           </button>
         </div>
 
-        {/* Content (scrollable middle section) */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6 bg-[#212121]">
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6 bg-[#171717]">
 
           {/* Storage & Data Management */}
-          <div>
-            <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-2 mb-4">
-              <HardDrive size={14} /> Storage & Data Management
-            </h3>
+          <section className="space-y-3">
+            <div className="flex items-center gap-2 mb-4">
+              <HardDrive size={14} className="text-gray-400" />
+              <h3 className="text-sm font-bold text-gray-300 uppercase tracking-wider">
+                Storage & Data
+              </h3>
+            </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2">
               {/* Delete AI Models */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-[#2F2F2F] border border-white/5 rounded-2xl gap-4">
-                <div>
-                  <span className="font-medium text-gray-200 block mb-1">
-                    Delete AI Models
-                  </span>
-                  <span className="text-xs text-gray-400 leading-relaxed max-w-sm block">
-                    Clear downloaded neural network weights from your browser cache to free up system storage.
-                  </span>
+              <div className="group relative p-4 bg-[#1f1f1f] border border-white/5 rounded-xl hover:border-emerald-500/30 transition-all duration-200">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <span className="font-medium text-white block mb-1">
+                      Delete AI Models
+                    </span>
+                    <p className="text-xs text-gray-500 leading-relaxed">
+                      Clear downloaded neural network weights from your browser
+                      cache to free up storage space.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleClearCache}
+                    disabled={isDeleting}
+                    className="shrink-0 px-4 py-2 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 hover:text-red-300 rounded-xl text-sm font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                  >
+                    <Trash2 size={16} />
+                    {isDeleting ? "Deleting..." : "Clear Cache"}
+                  </button>
                 </div>
-                <button
-                  onClick={handleClearCache}
-                  disabled={isDeleting}
-                  className="shrink-0 px-4 py-2 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-xl text-sm font-semibold transition flex items-center gap-2 disabled:opacity-50"
-                >
-                  <Trash2 size={16} />
-                  {isDeleting ? "Deleting..." : "Clear Cache"}
-                </button>
               </div>
 
               {/* Clear Chat History */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-[#2F2F2F] border border-white/5 rounded-2xl gap-4">
-                <div>
-                  <span className="font-medium text-gray-200 block mb-1">
-                    Clear Chat History
-                  </span>
-                  <span className="text-xs text-gray-400 leading-relaxed max-w-sm block">
-                    Permanently wipe all conversation threads and images from your local IndexedDB storage.
-                  </span>
+              <div className="group relative p-4 bg-[#1f1f1f] border border-white/5 rounded-xl hover:border-emerald-500/30 transition-all duration-200">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <span className="font-medium text-white block mb-1">
+                      Clear Chat History
+                    </span>
+                    <p className="text-xs text-gray-500 leading-relaxed">
+                      Permanently wipe all conversation threads and images from
+                      your local IndexedDB storage.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleClearHistory}
+                    className="shrink-0 px-4 py-2 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 hover:text-red-300 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center gap-2"
+                  >
+                    <Trash2 size={16} /> Delete All
+                  </button>
                 </div>
-                <button
-                  onClick={handleClearHistory}
-                  className="shrink-0 px-4 py-2 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-xl text-sm font-semibold transition flex items-center gap-2"
-                >
-                  <Trash2 size={16} /> Delete All
-                </button>
               </div>
             </div>
-          </div>
+          </section>
 
           {/* API Configuration */}
-          <div>
-            <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-2 mb-4">
-              <Server size={14} /> AI API Configuration
-            </h3>
+          <section className="space-y-4">
+            <div className="flex items-center gap-2 mb-4">
+              <Server size={14} className="text-gray-400" />
+              <h3 className="text-sm font-bold text-gray-300 uppercase tracking-wider">
+                AI API Configuration
+              </h3>
+            </div>
             <p className="text-xs text-gray-500 mb-4">
-              Connect to cloud AI providers (OpenAI, Anthropic, Groq, etc.) when
-              you don't want to run models locally. API keys are stored locally
-              in your browser's IndexedDB.
+              Connect to cloud AI providers (OpenAI, Anthropic, Groq, etc.).
+              API keys are stored locally in your browser.
             </p>
 
             {/* API Config List */}
-            <div className="space-y-2 mb-4">
+            <div className="space-y-2">
               {apiConfigs.length === 0 ? (
-                <div className="text-xs text-gray-500 text-center py-4">
-                  No API configurations yet. Add one below to use cloud models.
+                <div className="flex flex-col items-center justify-center py-6 text-center">
+                  <Server size={24} className="text-gray-600 mb-2" />
+                  <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold">
+                    No API Configurations
+                  </p>
+                  <p className="text-[11px] text-gray-600 mt-1">
+                    Add one to use cloud AI models
+                  </p>
                 </div>
               ) : (
                 apiConfigs.map((config) => (
                   <div
                     key={config.id}
-                    className="flex items-center justify-between p-3 bg-[#2F2F2F] border border-white/5 rounded-xl"
+                    className="group flex items-center justify-between p-4 bg-[#1f1f1f] border border-white/5 rounded-xl hover:border-white/10 transition-all duration-200 cursor-pointer"
                   >
                     <div className="flex items-center gap-3 flex-1">
-                      <div className="flex items-center gap-2">
-                        <Server size={14} className="text-gray-400" />
+                      <div className="flex items-center gap-2.5">
+                        <div className="p-2 bg-[#171717] border border-white/5 rounded-lg">
+                          <Server size={16} className="text-gray-400" />
+                        </div>
                         <div>
                           <span className="text-sm font-medium text-gray-200 block">
                             {config.name}
@@ -332,7 +351,7 @@ export default function SettingsModal() {
                         </div>
                       </div>
                       {config.isActive && (
-                        <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded text-[10px] font-semibold uppercase">
+                        <span className="px-2.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded text-[10px] font-bold uppercase tracking-tight">
                           Active
                         </span>
                       )}
@@ -340,26 +359,26 @@ export default function SettingsModal() {
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleStartEdit(config)}
-                        className="p-1.5 text-gray-400 hover:text-emerald-400 hover:bg-emerald-500/10 rounded transition-colors"
+                        className="p-1.5 text-gray-400 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-all duration-200"
                         title="Edit"
                       >
                         <Edit size={14} />
                       </button>
                       <button
                         onClick={() => handleSetActiveApi(config.id)}
-                        className={`p-1.5 rounded transition-colors ${
+                        className={`p-1.5 rounded-lg transition-all duration-200 ${
                           config.isActive
-                            ? "text-emerald-400 bg-emerald-500/10"
-                            : "text-gray-400 hover:text-white hover:bg-[#3F3F3F]"
+                            ? "text-emerald-400 bg-emerald-500/10 shadow-[0_0_10px_rgba(16,185,129,0.2)]"
+                            : "text-gray-400 hover:text-white hover:bg-[#2a2a2a]"
                         }`}
-                        title={config.isActive ? "Set as active" : "Set as active"}
+                        title={config.isActive ? "Already active" : "Set as active"}
                       >
                         <Check size={14} />
                       </button>
                       <button
                         onClick={() => handleDeleteApiConfig(config.id)}
                         disabled={isDeleting}
-                        className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors disabled:opacity-50"
+                        className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all duration-200 disabled:opacity-50"
                         title="Delete"
                       >
                         <Trash2 size={14} />
@@ -372,30 +391,33 @@ export default function SettingsModal() {
 
             {/* Add / Edit Form */}
             {isEditingApi ? (
-              <div className="p-4 bg-[#2F2F2F] border border-white/5 rounded-xl">
-                <h4 className="text-sm font-semibold text-white mb-3">Edit API Configuration</h4>
+              <div className="p-5 bg-[#1f1f1f] border border-white/5 rounded-xl shadow-sm">
+                <h4 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+                  <Edit size={16} className="text-emerald-400" />
+                  Edit API Configuration
+                </h4>
                 <form onSubmit={handleUpdateApiConfig} className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                         Name
                       </label>
                       <input
                         type="text"
                         value={apiForm.name}
                         onChange={(e) => setApiForm({ ...apiForm, name: e.target.value })}
-                        className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                        className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
                         placeholder="e.g. My OpenAI"
                       />
                     </div>
-                    <div>
-                      <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                         Provider
                       </label>
                       <select
                         value={apiForm.provider}
                         onChange={(e) => setApiForm({ ...apiForm, provider: e.target.value })}
-                        className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                        className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200"
                       >
                         <option value="openai">OpenAI</option>
                         <option value="anthropic">Anthropic</option>
@@ -405,62 +427,64 @@ export default function SettingsModal() {
                       </select>
                     </div>
                   </div>
-                  <div>
-                    <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                       API Key
                     </label>
                     <input
                       type="password"
                       value={apiForm.apiKey}
                       onChange={(e) => setApiForm({ ...apiForm, apiKey: e.target.value })}
-                      className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                      className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
                       placeholder="sk-..."
                     />
                   </div>
-                  <div>
-                    <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                       Model
                     </label>
                     <input
                       type="text"
                       value={apiForm.model}
                       onChange={(e) => setApiForm({ ...apiForm, model: e.target.value })}
-                      className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                      className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
                       placeholder="e.g. gpt-4o-mini"
                     />
                   </div>
-                  <div>
-                    <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                       Base URL (optional)
                     </label>
                     <input
                       type="text"
                       value={apiForm.baseUrl}
                       onChange={(e) => setApiForm({ ...apiForm, baseUrl: e.target.value })}
-                      className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                      className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
                       placeholder="https://api.example.com"
                     />
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5 pt-1">
                     <input
                       type="checkbox"
                       checked={apiForm.isActive}
                       onChange={(e) => setApiForm({ ...apiForm, isActive: e.target.checked })}
-                      className="rounded bg-[#1A1A1A] border-white/5 text-emerald-500 focus:ring-emerald-500"
+                      className="rounded bg-[#0a0a0a] border-white/5 text-emerald-500 focus:ring-emerald-500 h-4 w-4"
                     />
-                    <label className="text-xs text-gray-400">Set as active API</label>
+                    <label className="text-xs font-medium text-gray-300 cursor-pointer">
+                      Set as active API
+                    </label>
                   </div>
-                  <div className="flex gap-2 pt-2">
+                  <div className="flex gap-3 pt-4">
                     <button
                       type="submit"
-                      className="flex-1 py-2 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-semibold transition-colors"
+                      className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all duration-200 flex items-center justify-center gap-2"
                     >
                       <Save size={16} /> Save Changes
                     </button>
                     <button
                       type="button"
                       onClick={cancelEdit}
-                      className="py-2 bg-[#1A1A1A] hover:bg-[#2F2F2F] border border-white/5 text-gray-300 rounded-xl font-medium transition-colors"
+                      className="flex-1 py-3 bg-[#0a0a0a] hover:bg-[#171717] border border-white/10 text-gray-300 rounded-xl font-medium transition-all duration-200 flex items-center justify-center gap-2"
                     >
                       Cancel
                     </button>
@@ -481,36 +505,40 @@ export default function SettingsModal() {
                       isActive: false,
                     });
                   }}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#2F2F2F] hover:bg-[#3F3F3F] border border-white/5 text-gray-300 rounded-xl font-medium transition-colors"
+                  className="w-full flex items-center justify-center gap-2.5 py-3 bg-[#1f1f1f] hover:bg-[#2a2a2a] border border-white/5 hover:border-white/10 text-gray-300 rounded-xl font-semibold transition-all duration-200"
                 >
-                  <Plus size={16} /> Add API Configuration
+                  <Plus size={18} className="text-emerald-400" />
+                  Add API Configuration
                 </button>
 
                 {isAddingApi && (
-                  <div className="mt-3 p-4 bg-[#2F2F2F] border border-white/5 rounded-xl">
-                    <h4 className="text-sm font-semibold text-white mb-3">Add New API Configuration</h4>
+                  <div className="mt-4 p-5 bg-[#1f1f1f] border border-white/5 rounded-xl shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-300">
+                    <h4 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+                      <Key size={16} className="text-emerald-400" />
+                      Add New API Configuration
+                    </h4>
                     <form onSubmit={handleAddApiConfig} className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                             Name
                           </label>
                           <input
                             type="text"
                             value={apiForm.name}
                             onChange={(e) => setApiForm({ ...apiForm, name: e.target.value })}
-                            className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                            className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
                             placeholder="e.g. My OpenAI"
                           />
                         </div>
-                        <div>
-                          <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                        <div className="space-y-2">
+                          <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                             Provider
                           </label>
                           <select
                             value={apiForm.provider}
                             onChange={(e) => setApiForm({ ...apiForm, provider: e.target.value })}
-                            className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                            className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200"
                           >
                             <option value="openai">OpenAI</option>
                             <option value="anthropic">Anthropic</option>
@@ -520,62 +548,64 @@ export default function SettingsModal() {
                           </select>
                         </div>
                       </div>
-                      <div>
-                        <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                           API Key
                         </label>
                         <input
                           type="password"
                           value={apiForm.apiKey}
                           onChange={(e) => setApiForm({ ...apiForm, apiKey: e.target.value })}
-                          className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
                           placeholder="sk-..."
                         />
                       </div>
-                      <div>
-                        <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                           Model
                         </label>
                         <input
                           type="text"
                           value={apiForm.model}
                           onChange={(e) => setApiForm({ ...apiForm, model: e.target.value })}
-                          className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
                           placeholder="e.g. gpt-4o-mini"
                         />
                       </div>
-                      <div>
-                        <label className="text-[10px] font-semibold text-gray-400 uppercase block mb-1">
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                           Base URL (optional)
                         </label>
                         <input
                           type="text"
                           value={apiForm.baseUrl}
                           onChange={(e) => setApiForm({ ...apiForm, baseUrl: e.target.value })}
-                          className="w-full bg-[#1A1A1A] border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500/50"
+                          className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all duration-200 placeholder-gray-600"
                           placeholder="https://api.example.com"
                         />
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5 pt-1">
                         <input
                           type="checkbox"
                           checked={apiForm.isActive}
                           onChange={(e) => setApiForm({ ...apiForm, isActive: e.target.checked })}
-                          className="rounded bg-[#1A1A1A] border-white/5 text-emerald-500 focus:ring-emerald-500"
+                          className="rounded bg-[#0a0a0a] border-white/5 text-emerald-500 focus:ring-emerald-500 h-4 w-4"
                         />
-                        <label className="text-xs text-gray-400">Set as active API</label>
+                        <label className="text-xs font-medium text-gray-300 cursor-pointer">
+                          Set as active API
+                        </label>
                       </div>
-                      <div className="flex gap-2 pt-2">
+                      <div className="flex gap-3 pt-4">
                         <button
                           type="submit"
-                          className="flex-1 py-2 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-semibold transition-colors"
+                          className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all duration-200 flex items-center justify-center gap-2"
                         >
                           <Key size={16} /> Save API Config
                         </button>
                         <button
                           type="button"
                           onClick={() => setIsAddingApi(false)}
-                          className="py-2 bg-[#1A1A1A] hover:bg-[#2F2F2F] border border-white/5 text-gray-300 rounded-xl font-medium transition-colors"
+                          className="flex-1 py-3 bg-[#0a0a0a] hover:bg-[#171717] border border-white/10 text-gray-300 rounded-xl font-medium transition-all duration-200 flex items-center justify-center gap-2"
                         >
                           Cancel
                         </button>
@@ -585,25 +615,25 @@ export default function SettingsModal() {
                 )}
               </>
             )}
-          </div>
+          </section>
 
           {/* Privacy Note */}
-          <div className="p-4 bg-[#1A1A1A] border border-white/5 rounded-xl flex gap-3 shadow-inner">
-            <Info className="text-emerald-500/70 shrink-0 mt-0.5" size={16} />
-            <p className="text-[11px] text-gray-400 leading-relaxed">
+          <div className="p-5 bg-[#0a0a0a] border border-white/5 rounded-xl shadow-inner flex items-start gap-3">
+            <Info className="text-emerald-500/60 shrink-0 mt-0.5" size={16} />
+            <p className="text-[11px] text-gray-500 leading-relaxed">
               Your privacy is absolute. All models and chat histories are stored
-              strictly within this device's browser memory environments. API keys
-              for cloud providers are stored locally in IndexedDB and sent
+              strictly within this device&apos;s browser memory environments. API
+              keys for cloud providers are stored locally in IndexedDB and sent
               directly to the provider when you use cloud mode.
             </p>
           </div>
         </div>
 
-        {/* Footer (fixed at bottom) */}
-        <div className="p-6 sm:p-8 bg-[#1A1A1A] border-t border-white/5 flex justify-end shrink-0">
+        {/* Footer */}
+        <div className="p-6 sm:p-8 bg-[#171717] border-t border-white/5 flex justify-end shrink-0">
           <button
             onClick={toggleSettings}
-            className="px-6 py-2.5 bg-gray-100 hover:bg-white text-[#212121] rounded-xl font-semibold transition-colors shadow-sm"
+            className="px-6 py-3 bg-gray-100 hover:bg-white text-[#171717] rounded-xl font-bold shadow-[0_0_15px_rgba(255,255,255,0.05)] transition-all duration-200 flex items-center gap-2"
           >
             Done
           </button>
