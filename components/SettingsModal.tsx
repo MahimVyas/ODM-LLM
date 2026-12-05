@@ -16,6 +16,10 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { db, type ApiConfig } from "@/lib/db";
+import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
+import {
+  deleteModelAllInfoInCache,
+} from "@mlc-ai/web-llm";
 import { useState, useEffect } from "react";
 
 export default function SettingsModal() {
@@ -57,6 +61,19 @@ export default function SettingsModal() {
 
     setIsDeleting(true);
     try {
+      // 🗑️ Delete each downloaded model's artifacts through the WebLLM cache layer.
+      // The local engine uses the IndexedDB cache backend, so the stored model
+      // weights live in IndexedDB — not in the Cache API. Deleting via the Cache
+      // API alone does NOT free the real storage, which made the "Low Storage
+      // Space" warning persist even after deleting every model.
+      await Promise.all(
+        AVAILABLE_MODELS.map((model) =>
+          deleteModelAllInfoInCache(model.id, ENGINE_APP_CONFIG).catch((e) => {
+            console.warn(`Failed to delete model ${model.id}:`, e);
+          }),
+        ),
+      );
+
       if ("caches" in window) {
         const cacheKeys = await caches.keys();
         for (const key of cacheKeys) {
@@ -65,6 +82,10 @@ export default function SettingsModal() {
           }
         }
       }
+
+      // Let the chat screen know the local models changed so it can re-scan.
+      window.dispatchEvent(new Event("odm:modelsCleared"));
+
       alert("AI Models deleted successfully from your browser cache.");
     } catch (e) {
       console.error("Failed to clear cache:", e);

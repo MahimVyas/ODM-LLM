@@ -26,13 +26,15 @@ import {
   RefreshCw,
   Zap,
   Terminal,
+  Trash2,
 } from "lucide-react";
 import {
   CreateWebWorkerMLCEngine,
-  prebuiltAppConfig,
+  deleteModelAllInfoInCache,
 } from "@mlc-ai/web-llm";
 import ReactMarkdown from "react-markdown";
 import { db, type ApiConfig } from "@/lib/db";
+import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
 import { useLiveQuery } from "dexie-react-hooks";
 import Sidebar from "@/components/Sidebar";
 import SettingsModal from "@/components/SettingsModal";
@@ -40,43 +42,7 @@ import OnboardingGuide from "@/components/OnboardingGuide";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
-// 🚀 UPDATED: Small, efficient on-device models (updated list)
-const AVAILABLE_MODELS = [
-  {
-    id: "SmolLM2-360M-Instruct-q4f16_1-MLC",
-    name: "SmolLM2 (360M)",
-    params: "360M",
-    size: "~200 MB",
-    provider: "HuggingFace TB",
-    description: "Tiny, ultra-fast model for simple tasks and quick responses.",
-  },
-  {
-    id: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
-    name: "Llama 3.2 (1B)",
-    params: "1.2B",
-    size: "~800 MB",
-    provider: "Meta",
-    description: "Best for everyday tasks, basic chat, and extreme speed.",
-  },
-  {
-    id: "SmolLM2-1.7B-Instruct-q4f16_1-MLC",
-    name: "SmolLM2 (1.7B)",
-    params: "1.7B",
-    size: "~1.0 GB",
-    provider: "HuggingFace TB",
-    description:
-      "Great balance of speed and capability for coding and general tasks.",
-  },
-  {
-    id: "Phi-3.5-mini-instruct-q4f16_1-MLC",
-    name: "Phi-3.5 Mini",
-    params: "3.8B",
-    size: "~2.0 GB",
-    provider: "Microsoft",
-    description:
-      "Excellent for reasoning, math, and logical problem solving.",
-  },
-];
+const NOTICE_DURATION_MS = 8000;
 
 const MessageItem = memo(
   ({
@@ -458,6 +424,7 @@ export default function Home() {
   // 🚀 NEW: Auto-init and Model Selection States
   const [showModelSelector, setShowModelSelector] = useState(false);
   const [installedModels, setInstalledModels] = useState<string[]>([]);
+  const [isDeletingModel, setIsDeletingModel] = useState(false);
 
   // ☁️ NEW: Cloud API Mode States
   const [useCloudApi, setUseCloudApi] = useState(false);
@@ -484,52 +451,6 @@ export default function Home() {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, []);
-
-  // 🚀 LOGIC: Scan Cache for installed models
-  // - If exactly 1 exists: Auto-initialize
-  // - If 0 or multiple exist: Automatically show the selection popup
-  useEffect(() => {
-    const scanCacheAndInit = async () => {
-      try {
-        if (!("caches" in window)) return;
-        const cacheNames = await caches.keys();
-        const webllmCaches = cacheNames.filter((name) =>
-          name.includes("webllm"),
-        );
-
-        let detected = new Set<string>();
-        for (const cName of webllmCaches) {
-          const cache = await caches.open(cName);
-          const reqs = await cache.keys();
-          for (const req of reqs) {
-            AVAILABLE_MODELS.forEach((m) => {
-              if (req.url.includes(m.id)) detected.add(m.id);
-            });
-          }
-        }
-
-        const installedArr = Array.from(detected);
-        setInstalledModels(installedArr);
-
-        // Check conditions for auto-start vs showing the popup
-        if (!engineRef.current && !isEngineLoading) {
-          if (installedArr.length === 1) {
-            // Exactly one model found: Boot it instantly!
-            setActiveModelId(installedArr[0]);
-            startEngine(installedArr[0]);
-          } else {
-            // 0 models or Multiple models found: Pop the menu open automatically!
-            setShowModelSelector(true);
-          }
-        }
-      } catch (e) {
-        console.error("Cache scan failed:", e);
-      }
-    };
-
-    scanCacheAndInit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ☁️ Load API configurations from IndexedDB
@@ -585,13 +506,38 @@ export default function Home() {
   const [streamingContent, setStreamingContent] = useState("");
   const [showInsight, setShowInsight] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeIsError, setNoticeIsError] = useState(false);
+  const [noticeRemainingMs, setNoticeRemainingMs] = useState(8000);
   const noticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeExpiryRef = useRef<number>(0);
 
-  const showNotice = useCallback((message: string) => {
+  const showNotice = useCallback((message: string, isError = false) => {
     if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
     setNotice(message);
-    noticeTimeoutRef.current = setTimeout(() => setNotice(null), 8000);
+    setNoticeIsError(isError);
+    noticeExpiryRef.current = Date.now() + NOTICE_DURATION_MS;
+    setNoticeRemainingMs(NOTICE_DURATION_MS);
+    noticeTimeoutRef.current = setTimeout(() => {
+      setNotice(null);
+      setNoticeRemainingMs(0);
+    }, NOTICE_DURATION_MS);
   }, []);
+
+  // ⏳ Tick the on-screen notice countdown while it is visible
+  useEffect(() => {
+    if (!notice) return;
+    const interval = setInterval(() => {
+      const remaining = noticeExpiryRef.current - Date.now();
+      if (remaining <= 0) {
+        if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
+        setNotice(null);
+        setNoticeRemainingMs(0);
+      } else {
+        setNoticeRemainingMs(remaining);
+      }
+    }, 100);
+    return () => clearInterval(interval);
+  }, [notice]);
 
   const messages = dbMessages || [];
 
@@ -800,10 +746,11 @@ export default function Home() {
         const usageGB = (estimate.usage || 0) / (1024 * 1024 * 1024);
         const freeGB = quotaGB - usageGB;
 
-        // Warn if less than 1GB free (smallest model is ~800MB)
-        if (freeGB < 1) {
+        // Warn if less than 1GB free (smallest model is ~800MB).
+        // Only run the check when a storage estimate with a real quota is available.
+        if (quotaGB > 0 && freeGB < 1) {
           alert(
-            `⚠️ Low Storage Space\n\nOnly ${freeGB.toFixed(1)} GB free of ${quotaGB.toFixed(1)} GB quota.\n\nModel downloads require significant space (Llama 3.2 1B ~800MB, Llama 3 8B ~5GB).\n\nPlease clear cache in Settings or free up disk space before continuing.`,
+            `⚠️ Low Storage Space\n\nOnly ${freeGB.toFixed(1)} GB free of ${quotaGB.toFixed(1)} GB quota.\n\nModel downloads require significant space (Llama 3.2 1B ~800MB, Llama 3 8B ~5GB).\n\nPlease clear cache in Settings or free up disk space before continuing.\n\nTip: You can delete individual downloaded models from the model selector to free up space faster.`,
           );
           setIsEngineLoading(false);
           return;
@@ -828,11 +775,7 @@ export default function Home() {
       engineWorkerRef.current = worker;
 
       engineRef.current = await CreateWebWorkerMLCEngine(worker, modelId, {
-        appConfig: {
-          ...prebuiltAppConfig,
-          // 🗄️ Use IndexedDB cache backend — more generous quota than Cache API
-          cacheBackend: "indexeddb",
-        },
+        appConfig: ENGINE_APP_CONFIG,
         initProgressCallback: (info: any) => {
           setLoadingProgress(Math.round(info.progress * 100));
           setLoadingText(info.text);
@@ -879,6 +822,109 @@ export default function Home() {
       }
     } finally {
       setIsEngineLoading(false);
+    }
+  };
+
+  // 🚀 LOGIC: Scan Cache for installed models
+  // - If exactly 1 exists: Auto-initialize
+  // - If 0 or multiple exist: Automatically show the selection popup
+  const scanCacheAndInit = useCallback(async () => {
+    try {
+      if (!("caches" in window)) return;
+      const cacheNames = await caches.keys();
+      const webllmCaches = cacheNames.filter((name) =>
+        name.includes("webllm"),
+      );
+
+      let detected = new Set<string>();
+      for (const cName of webllmCaches) {
+        const cache = await caches.open(cName);
+        const reqs = await cache.keys();
+        for (const req of reqs) {
+          AVAILABLE_MODELS.forEach((m) => {
+            if (req.url.includes(m.id)) detected.add(m.id);
+          });
+        }
+      }
+
+      const installedArr = Array.from(detected);
+      setInstalledModels(installedArr);
+
+      // Check conditions for auto-start vs showing the popup
+      if (!engineRef.current && !isEngineLoading) {
+        if (installedArr.length === 1) {
+          // Exactly one model found: Boot it instantly!
+          setActiveModelId(installedArr[0]);
+          startEngine(installedArr[0]);
+        } else {
+          // 0 models or Multiple models found: Pop the menu open automatically!
+          setShowModelSelector(true);
+        }
+      }
+    } catch (e) {
+      console.error("Cache scan failed:", e);
+    }
+  }, []);
+
+  useEffect(() => {
+    scanCacheAndInit();
+  }, [scanCacheAndInit]);
+
+  // 🗑️ Re-scan cached models whenever they are cleared/deleted elsewhere (e.g. Settings)
+  useEffect(() => {
+    const handleModelsCleared = () => {
+      scanCacheAndInit();
+    };
+    window.addEventListener("odm:modelsCleared", handleModelsCleared);
+    return () =>
+      window.removeEventListener("odm:modelsCleared", handleModelsCleared);
+  }, [scanCacheAndInit]);
+
+  // 🗑️ Delete a single locally cached model
+  const handleDeleteModel = async (modelId: string) => {
+    const model = AVAILABLE_MODELS.find((m) => m.id === modelId);
+    if (!model) return;
+
+    if (
+      !confirm(
+        `Delete "${model.name}" from local browser storage?\n\nYou will need to re-download this model to use it again.`,
+      )
+    )
+      return;
+
+    setIsDeletingModel(true);
+    try {
+      // 🗄️ Delete through the WebLLM cache layer so the artifact store
+      // (IndexedDB / Cache API) is actually cleaned for this specific model.
+      await deleteModelAllInfoInCache(modelId, ENGINE_APP_CONFIG);
+
+      setInstalledModels((prev) => prev.filter((id) => id !== modelId));
+
+      // Clean up any running engine that was using the deleted model
+      if (engineRef.current) {
+        try {
+          engineRef.current.dispose?.();
+        } catch (e) {
+          console.error("Failed to dispose engine:", e);
+        }
+        engineRef.current = null;
+      }
+      engineWorkerRef.current?.terminate();
+      engineWorkerRef.current = null;
+
+      if (activeModelId === modelId) {
+        setActiveModelId(AVAILABLE_MODELS[0].id);
+      }
+
+      // Refresh the cached-models list (auto-starts the engine if one remains)
+      await scanCacheAndInit();
+
+      alert(`"${model.name}" deleted from local cache.`);
+    } catch (e: any) {
+      console.error("Failed to delete model:", e);
+      alert(`Failed to delete model: ${e?.message || e}`);
+    } finally {
+      setIsDeletingModel(false);
     }
   };
 
@@ -1268,6 +1314,10 @@ export default function Home() {
           activeApiConfig={activeApiConfig}
           setActiveApiConfig={setActiveApiConfig}
           setShowApiSelector={setShowApiSelector}
+          setShowModelSelector={setShowModelSelector}
+          runAppleDiagnostics={runAppleDiagnostics}
+          setShowInsight={setShowInsight}
+          showInsight={showInsight}
         />
       </div>
 
@@ -1290,15 +1340,20 @@ export default function Home() {
       {notice && (
         <div
           role="status"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[110] w-[min(34rem,calc(100vw-2rem))] bg-[#242424] border border-white/15 shadow-xl rounded-xl p-4 flex items-start gap-3"
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[110] w-[min(34rem,calc(100vw-2rem))] bg-[#242424] border rounded-xl p-4 flex items-start gap-3 relative ${
+            noticeIsError
+              ? "border-red-500/40 shadow-[0_0_24px_rgba(239,68,68,0.18)]"
+              : "border-white/15 shadow-xl"
+          }`}
         >
-          <div className="flex-1 whitespace-pre-line text-sm leading-relaxed text-gray-100">
+          <div className="flex-1 min-w-0 whitespace-pre-line text-sm leading-relaxed text-gray-100">
             {notice}
           </div>
           <button
             onClick={() => {
               if (noticeTimeoutRef.current) clearTimeout(noticeTimeoutRef.current);
               setNotice(null);
+              setNoticeRemainingMs(0);
             }}
             className="shrink-0 p-1 text-gray-400 hover:text-white hover:bg-white/10 rounded-md"
             aria-label="Dismiss notification"
@@ -1306,6 +1361,16 @@ export default function Home() {
           >
             <X size={18} />
           </button>
+          {/* ⏳ Countdown progress bar at the bottom of the notice */}
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/5 rounded-b-xl overflow-hidden rounded-t-xl">
+            <div
+              className="h-full rounded-b-xl transition-[width] duration-100 ease-linear"
+              style={{
+                width: `${notice ? Math.max(0, (noticeRemainingMs / NOTICE_DURATION_MS) * 100) : 0}%`,
+                backgroundColor: noticeIsError ? "#ef4444" : "#10b981",
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -1394,10 +1459,10 @@ export default function Home() {
 
             <div className="flex-1 overflow-y-auto space-y-3 mb-6 pr-2">
               {AVAILABLE_MODELS.map((model) => (
-                <button
+                <div
                   key={model.id}
                   onClick={() => setActiveModelId(model.id)}
-                  className={`w-full text-left p-4 rounded-2xl border transition-all ${activeModelId === model.id ? "bg-[#3F3F3F] border-emerald-500/50 shadow-inner" : "bg-[#212121] border-white/5 hover:border-white/20"}`}
+                  className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer ${activeModelId === model.id ? "bg-[#3F3F3F] border-emerald-500/50 shadow-inner" : "bg-[#212121] border-white/5 hover:border-white/20"}`}
                 >
                   <div className="flex justify-between items-start mb-3">
                     <div className="flex items-center gap-2.5 flex-wrap">
@@ -1413,14 +1478,29 @@ export default function Home() {
                         </span>
                       )}
                     </div>
-                    <span className="text-xs font-mono font-medium text-gray-400 bg-black/40 px-2 py-1 rounded-lg shrink-0">
-                      {model.size}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-mono font-medium text-gray-400 bg-black/40 px-2 py-1 rounded-lg shrink-0">
+                        {model.size}
+                      </span>
+                      {installedModels.includes(model.id) && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteModel(model.id);
+                          }}
+                          disabled={isDeletingModel}
+                          className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                          title={`Delete ${model.name} from local cache`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <p className="text-sm text-gray-400 leading-relaxed">
                     {model.description}
                   </p>
-                </button>
+                </div>
               ))}
             </div>
 
@@ -1433,7 +1513,8 @@ export default function Home() {
               </button>
               <button
                 onClick={() => startEngine(activeModelId)}
-                className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold flex items-center justify-center gap-2 transition-colors shadow-sm"
+                disabled={isDeletingModel}
+                className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-bold flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <DownloadCloud size={18} /> Initialize {activeModel?.name}
               </button>
@@ -1602,22 +1683,6 @@ export default function Home() {
               </button>
             )}
 
-            {/* 🧠 MODEL INSIGHT BUTTON */}
-            <button
-              onClick={() => setShowInsight(!showInsight)}
-              className={`flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg transition-all duration-200 ${
-                showInsight
-                  ? "bg-emerald-500/20 border border-emerald-500/30 text-emerald-400"
-                  : "bg-[#1A1A1A] border border-white/10 text-gray-400 hover:text-white hover:bg-[#2F2F2F]"
-              }`}
-              title="View model insight"
-            >
-              <Brain size={16} className={`${showInsight ? "animate-pulse" : ""}`} />
-              <span className="hidden sm:inline text-[10px] sm:text-xs font-semibold">
-                Model Insight
-              </span>
-            </button>
-
             <div className="flex items-center gap-1.5 sm:gap-3 relative">
               {messages.length > 0 && (
                 <button
@@ -1626,26 +1691,6 @@ export default function Home() {
                 >
                   <Share size={16} className="text-gray-400" />
                   <span className="hidden sm:inline">Share</span>
-                </button>
-              )}
-
-              {!engineRef.current && !isEngineLoading && (
-                <button
-                  onClick={runAppleDiagnostics}
-                  className="text-[10px] sm:text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg hover:bg-red-500/20 transition"
-                >
-                  Test GPU
-                </button>
-              )}
-
-              {/* 🚀 LOGIC: Load Engine Button now triggers the sophisticated modal */}
-              {!engineRef.current && !isEngineLoading && (
-                <button
-                  onClick={() => setShowModelSelector(true)}
-                  className="text-sm bg-gray-100 hover:bg-white text-[#212121] px-2.5 sm:px-5 py-1.5 sm:py-2 rounded-lg shadow-sm transition flex items-center gap-2 font-semibold"
-                >
-                  <DownloadCloud size={16} />{" "}
-                  <span className="hidden sm:inline">Load Engine</span>
                 </button>
               )}
 

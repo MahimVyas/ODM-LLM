@@ -18,6 +18,9 @@ import {
   Send,
   Cloud,
   Key,
+  Cpu,
+  Brain,
+  DownloadCloud,
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -35,6 +38,10 @@ const Sidebar = memo(function Sidebar({
   activeApiConfig,
   setActiveApiConfig,
   setShowApiSelector,
+  setShowModelSelector,
+  runAppleDiagnostics,
+  setShowInsight,
+  showInsight,
 }: {
   currentChatId: string | null;
   onSelectChat: (id: string | null) => void;
@@ -44,6 +51,10 @@ const Sidebar = memo(function Sidebar({
   activeApiConfig: any | null;
   setActiveApiConfig: (c: any | null) => void;
   setShowApiSelector: (v: boolean) => void;
+  setShowModelSelector: (v: boolean) => void;
+  runAppleDiagnostics: () => void;
+  setShowInsight: (v: boolean) => void;
+  showInsight: boolean;
 }) {
   const { data: session } = useSession();
   const toggleSettings = useUIStore((state: any) => state.toggleSettings);
@@ -172,6 +183,47 @@ const Sidebar = memo(function Sidebar({
             <Key size={16} /> Configure API
           </button>
         )}
+
+        {/* ⚙️ Local Engine / GPU Tools (moved from top navbar) */}
+        <button
+          onClick={() => {
+            setShowModelSelector(true);
+            setIsFeedbackOpen(false);
+          }}
+          className="flex items-center justify-between w-full p-3 rounded-xl bg-[#212121] border border-white/5 text-gray-300 hover:text-white hover:bg-[#2F2F2F] transition-colors mb-3"
+        >
+          <span className="flex items-center gap-2">
+            <DownloadCloud size={18} className="text-emerald-400" />
+            <span className="text-sm font-medium">Select AI Engine</span>
+          </span>
+        </button>
+
+        <button
+          onClick={() => runAppleDiagnostics()}
+          className="flex items-center justify-between w-full p-3 rounded-xl bg-[#212121] border border-white/5 text-gray-300 hover:text-white hover:bg-[#2F2F2F] transition-colors mb-3"
+        >
+          <span className="flex items-center gap-2">
+            <Cpu size={18} className="text-red-400" />
+            <span className="text-sm font-medium">Test GPU</span>
+          </span>
+        </button>
+
+        <button
+          onClick={() => {
+            setShowInsight(!showInsight);
+            setIsFeedbackOpen(false);
+          }}
+          className={`flex items-center justify-between w-full p-3 rounded-xl transition-colors mb-3 ${
+            showInsight
+              ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
+              : "bg-[#212121] border border-white/5 text-gray-400 hover:text-white hover:bg-[#2F2F2F]"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <Brain size={18} />
+            <span className="text-sm font-medium">Model Insight</span>
+          </span>
+        </button>
 
         {/* Chat List */}
         <div className="flex-1 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
