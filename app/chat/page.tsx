@@ -531,6 +531,9 @@ export default function Home() {
       console.error("Failed to load engine:", error);
       const msg = error.message || String(error);
 
+      engineWorkerRef.current?.terminate();
+      engineWorkerRef.current = null;
+
       // 🛑 Handle storage quota exceeded specifically
       if (
         error.name === "QuotaExceededError" ||
@@ -539,10 +542,10 @@ export default function Home() {
         msg.includes("storage")
       ) {
         alert(
-          `❌ Storage Quota Exceeded\n\nYour browser has run out of storage space for AI model weights.\n\nPlease:\n1. Go to Settings → "Clear Cache" to free up space\n2. Try a smaller model (e.g., Llama 3.2 1B ~800MB instead of Llama 3 8B ~5GB)\n3. Ensure you have sufficient disk space available\n\nError: ${msg}`,
+          `❌ Storage Quota Exceeded\n\nYour browser has run out of storage space for AI model weights.\n\nPlease:\n1. Go to Settings → "Clear Cache" to free up space\n2. Try a smaller model\n3. Or switch to Cloud API mode instead\n\nError: ${msg}`,
         );
       }
-      // 🌐 Handle HuggingFace download / network errors
+      // 🌐 Handle HuggingFace download / network errors — offer Cloud API fallback
       else if (
         msg.includes("failed to fetch") ||
         msg.includes("huggingface.co") ||
@@ -550,9 +553,18 @@ export default function Home() {
         msg.includes("TypeError") ||
         msg.includes("network")
       ) {
-        alert(
-          `❌ Model Download Failed\n\nUnable to download model weights from HuggingFace.\n\nThis can happen due to:\n• Network connectivity issues\n• CORS restrictions blocking the download\n• Regional access restrictions\n\nSuggestions:\n1. Check your internet connection\n2. Try a different (smaller) model\n3. Use Cloud API mode instead (Settings → AI API Configuration)\n4. Try again in a few minutes\n\nError: ${msg}`,
+        const hasConfigs = apiConfigs.length > 0;
+        const choice = confirm(
+          `❌ Model Download Failed\n\nUnable to download model weights from HuggingFace.\n\nThis is usually caused by CORS restrictions or network issues blocking the download.\n\nWould you like to use Cloud API mode instead?\n\n${hasConfigs ? "Yes = Switch to Cloud API now\nNo = Stay on Local mode (you can add API keys in Settings)" : "No API configurations found. You'll need to add one in Settings first.\n\nNo = Stay on Local mode"}\n\nError: ${msg}`,
         );
+
+        if (choice && hasConfigs) {
+          setUseCloudApi(true);
+          setShowApiSelector(true);
+        } else if (choice && !hasConfigs) {
+          setUseCloudApi(true);
+          // SettingsModal handles adding API configs
+        }
       }
       // ⚙️ WebGPU / other errors
       else {
@@ -560,9 +572,6 @@ export default function Home() {
           `Initialization Failed: ${msg || "Your device may not support WebGPU. Please check the browser console for details."}`,
         );
       }
-
-      engineWorkerRef.current?.terminate();
-      engineWorkerRef.current = null;
     } finally {
       setIsEngineLoading(false);
     }
@@ -974,6 +983,24 @@ export default function Home() {
                 <DownloadCloud size={18} /> Initialize {activeModel?.name}
               </button>
             </div>
+
+            {/* Cloud API fallback notice */}
+            {apiConfigs.length > 0 && (
+              <div className="mt-4 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-center gap-2">
+                <Key size={14} className="text-emerald-400" />
+                <span className="text-xs text-emerald-300">
+                  Having download issues? Use{" "}
+                  <span className="font-semibold text-emerald-400 cursor-pointer hover:underline" onClick={() => {
+                    setShowModelSelector(false);
+                    setUseCloudApi(true);
+                    setShowApiSelector(true);
+                  }}>
+                    Cloud API mode
+                  </span>
+                  instead — no model download required.
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}
