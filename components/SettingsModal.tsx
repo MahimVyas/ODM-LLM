@@ -225,10 +225,13 @@ export default function SettingsModal() {
   const activeConfig = apiConfigs.find((c) => c.isActive);
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-2xl bg-[#212121] border border-white/10 rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-white/5 bg-[#1A1A1A]">
+    <div className="fixed inset-0 z-[100] overflow-y-auto p-4 sm:p-6 bg-black/80 backdrop-blur-sm">
+      <div
+        className="w-full max-w-2xl bg-[#212121] border border-white/10 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200"
+        style={{ maxHeight: "calc(100vh - 2rem)" }}
+      >
+        {/* Header (fixed at top) */}
+        <div className="flex items-center justify-between p-6 border-b border-white/5 bg-[#1A1A1A] shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-[#2F2F2F] text-gray-100 rounded-xl border border-white/10">
               <Database size={20} />
@@ -243,8 +246,8 @@ export default function SettingsModal() {
           </button>
         </div>
 
-        {/* Content */}
-        <div className="p-6 space-y-6 bg-[#212121]">
+        {/* Content (scrollable middle section) */}
+        <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6 bg-[#212121]">
 
           {/* Storage & Data Management */}
           <div>
@@ -596,8 +599,8 @@ export default function SettingsModal() {
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="p-6 bg-[#1A1A1A] border-t border-white/5 flex justify-end">
+        {/* Footer (fixed at bottom) */}
+        <div className="p-6 sm:p-8 bg-[#1A1A1A] border-t border-white/5 flex justify-end shrink-0">
           <button
             onClick={toggleSettings}
             className="px-6 py-2.5 bg-gray-100 hover:bg-white text-[#212121] rounded-xl font-semibold transition-colors shadow-sm"
