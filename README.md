@@ -8,7 +8,7 @@ ODM is a zero-latency, privacy-first Edge AI application that runs advanced Larg
 ## What's in v1.1.0
 
 * **Cloud API Configuration:** Connect to external AI providers (OpenAI, Anthropic, Google, Groq, or any OpenAI-compatible endpoint) via a new API Configuration panel in Settings. Store provider, API key, and model details locally in IndexedDB and switch seamlessly between local (WebLLM) and cloud inference.
-* **Smart Model Management:** Dynamically select, download, and swap between highly optimized WebGPU models (Llama 3.2 1B, Phi-3 Mini, Qwen 2 1.5B, Llama 3 8B) directly from the UI.
+* **Smart Model Management:** Dynamically select, download, and swap between highly optimized small WebGPU models (SmolLM2 360M, Llama 3.2 1B, SmolLM2 1.7B, Phi-3.5 Mini) directly from the UI.
 * **Storage Control:** View cached models and instantly clear local browser cache or chat history from the Settings menu to free up hard drive space.
 * **Mobile Guard:** Apple and Google currently restrict WebGPU RAM on mobile devices. ODM v1.0.0 introduces a seamless "Desktop Required" lock screen to prevent silent out-of-memory (OOM) crashes on phones.
 * **Chat Export & Share:** Instantly share full conversation threads via WhatsApp, copy them as formatted text, or generate encoded local links.

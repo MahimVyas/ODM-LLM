@@ -35,8 +35,16 @@ import OnboardingGuide from "@/components/OnboardingGuide";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
-// 🚀 UPDATED: Added Provider and explicit descriptions
+// 🚀 UPDATED: Small, efficient on-device models (updated list)
 const AVAILABLE_MODELS = [
+  {
+    id: "SmolLM2-360M-Instruct-q4f16_1-MLC",
+    name: "SmolLM2 (360M)",
+    params: "360M",
+    size: "~200 MB",
+    provider: "HuggingFace TB",
+    description: "Tiny, ultra-fast model for simple tasks and quick responses.",
+  },
   {
     id: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
     name: "Llama 3.2 (1B)",
@@ -46,30 +54,22 @@ const AVAILABLE_MODELS = [
     description: "Best for everyday tasks, basic chat, and extreme speed.",
   },
   {
-    id: "Phi-3-mini-4k-instruct-q4f16_1-MLC",
-    name: "Phi-3 Mini",
-    params: "3.8B",
-    size: "~2.2 GB",
-    provider: "Microsoft",
-    description: "Excellent for reasoning, math, and logical problem solving.",
-  },
-  {
-    id: "Qwen2-1.5B-Instruct-q4f16_1-MLC",
-    name: "Qwen 2 (1.5B)",
-    params: "1.5B",
+    id: "SmolLM2-1.7B-Instruct-q4f16_1-MLC",
+    name: "SmolLM2 (1.7B)",
+    params: "1.7B",
     size: "~1.0 GB",
-    provider: "Alibaba",
+    provider: "HuggingFace TB",
     description:
-      "Highly capable for coding, structured data, and multilingual tasks.",
+      "Great balance of speed and capability for coding and general tasks.",
   },
   {
-    id: "Llama-3-8B-Instruct-q4f32_1-MLC",
-    name: "Llama 3 (8B)",
-    params: "8.0B",
-    size: "~5.0 GB",
-    provider: "Meta",
+    id: "Phi-3.5-mini-instruct-q4f16_1-MLC",
+    name: "Phi-3.5 Mini",
+    params: "3.8B",
+    size: "~2.0 GB",
+    provider: "Microsoft",
     description:
-      "Heavyweight model. Best for complex reasoning and deep knowledge.",
+      "Excellent for reasoning, math, and logical problem solving.",
   },
 ];
 
