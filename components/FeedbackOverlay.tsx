@@ -50,19 +50,19 @@ function NoticeToast({ notice }: { notice: NoticeItem }) {
   return (
     <div
       role="status"
-      className={`pointer-events-auto w-auto max-w-[min(32rem,calc(100vw-2rem))] max-h-[70vh] bg-[#242424] border rounded-xl p-3 pr-10 relative overflow-hidden animate-in fade-in zoom-in-95 duration-200 ${
+      className={`pointer-events-auto w-auto max-w-[min(36rem,calc(100vw-2rem))] max-h-[70vh] bg-[#242424] border rounded-xl p-4 pr-11 relative overflow-hidden animate-in fade-in zoom-in-95 duration-200 ${
         notice.level === "error"
           ? "border-red-500/40 shadow-[0_0_24px_rgba(239,68,68,0.18)]"
           : "border-white/15 shadow-xl"
       }`}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-2.5">
         <Icon
-          size={16}
+          size={18}
           className="shrink-0 mt-0.5"
           style={{ color }}
         />
-        <div className="flex-1 min-w-0 max-h-[calc(70vh-2rem)] overflow-y-auto whitespace-pre-line break-words text-xs leading-relaxed text-gray-100">
+        <div className="flex-1 min-w-0 max-h-[calc(70vh-2.5rem)] overflow-y-auto whitespace-pre-line break-words text-sm sm:text-[15px] leading-relaxed text-gray-100">
           {notice.message}
         </div>
       </div>

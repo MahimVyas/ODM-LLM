@@ -31,6 +31,7 @@ import {
 import {
   CreateWebWorkerMLCEngine,
   deleteModelAllInfoInCache,
+  hasModelInCache,
 } from "@mlc-ai/web-llm";
 import ReactMarkdown from "react-markdown";
 import { db, type ApiConfig } from "@/lib/db";
@@ -594,24 +595,14 @@ export default function Home() {
   // - If 0 or multiple exist: Automatically show the selection popup
   const scanCacheAndInit = useCallback(async () => {
     try {
-      if (!("caches" in window)) return;
-      const cacheNames = await caches.keys();
-      const webllmCaches = cacheNames.filter((name) =>
-        name.includes("webllm"),
+      const results = await Promise.all(
+        AVAILABLE_MODELS.map(async (m) => ({
+          id: m.id,
+          cached: await hasModelInCache(m.id, ENGINE_APP_CONFIG).catch(() => false),
+        })),
       );
+      const installedArr = results.filter((r) => r.cached).map((r) => r.id);
 
-      let detected = new Set<string>();
-      for (const cName of webllmCaches) {
-        const cache = await caches.open(cName);
-        const reqs = await cache.keys();
-        for (const req of reqs) {
-          AVAILABLE_MODELS.forEach((m) => {
-            if (req.url.includes(m.id)) detected.add(m.id);
-          });
-        }
-      }
-
-      const installedArr = Array.from(detected);
       setInstalledModels(installedArr);
 
       // Check conditions for auto-start vs showing the popup

@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { db, type ApiConfig } from "@/lib/db";
 import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
-import { deleteModelAllInfoInCache } from "@mlc-ai/web-llm";
+import { deleteModelAllInfoInCache, hasModelInCache } from "@mlc-ai/web-llm";
 import { notify, confirmDialog, addLog, useFeedbackStore } from "@/lib/feedback";
 import { usePreferences, ACCENT_COLORS, type Accent } from "@/lib/preferences";
 import { useState, useEffect, useCallback } from "react";
@@ -80,6 +80,8 @@ export default function SettingsModal() {
   const [deletingModel, setDeletingModel] = useState<string | null>(null);
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
   const [isOnline, setIsOnline] = useState(true);
+  const [installedModels, setInstalledModels] = useState<string[]>([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
 
   const [apiConfigs, setApiConfigs] = useState<ApiConfig[]>([]);
   const [isAddingApi, setIsAddingApi] = useState(false);
@@ -124,18 +126,36 @@ export default function SettingsModal() {
     }
   }, []);
 
+  const refreshInstalledModels = useCallback(async () => {
+    try {
+      const results = await Promise.all(
+        AVAILABLE_MODELS.map(async (model) => ({
+          id: model.id,
+          cached: await hasModelInCache(model.id, ENGINE_APP_CONFIG).catch(() => false),
+        })),
+      );
+      setInstalledModels(results.filter((r) => r.cached).map((r) => r.id));
+    } catch (e: any) {
+      addLog("warn", "Could not read installed models", String(e));
+    } finally {
+      setModelsLoaded(true);
+    }
+  }, []);
+
   useEffect(() => {
     loadApiConfigs();
     refreshStorage();
+    refreshInstalledModels();
     setIsOnline(navigator.onLine);
-  }, [loadApiConfigs, refreshStorage]);
+  }, [loadApiConfigs, refreshStorage, refreshInstalledModels]);
 
   useEffect(() => {
     if (isSettingsOpen) {
       loadApiConfigs();
       refreshStorage();
+      refreshInstalledModels();
     }
-  }, [isSettingsOpen, loadApiConfigs, refreshStorage]);
+  }, [isSettingsOpen, loadApiConfigs, refreshStorage, refreshInstalledModels]);
 
   // ---------------- Models & Storage ----------------
   const handleDeleteModel = async (modelId: string) => {
@@ -150,6 +170,7 @@ export default function SettingsModal() {
     setDeletingModel(modelId);
     try {
       await deleteModelAllInfoInCache(modelId, ENGINE_APP_CONFIG);
+      setInstalledModels((prev) => prev.filter((id) => id !== modelId));
       window.dispatchEvent(new Event("odm:modelsCleared"));
       await refreshStorage();
       notify(`"${model.name}" deleted from local cache.`, "success");
@@ -187,6 +208,7 @@ export default function SettingsModal() {
       }
       window.dispatchEvent(new Event("odm:modelsCleared"));
       await refreshStorage();
+      setInstalledModels([]);
       notify("All AI models deleted from browser storage.", "success");
     } catch (e: any) {
       addLog("error", "Failed to delete models", e?.stack || String(e));
@@ -615,7 +637,7 @@ export default function SettingsModal() {
                   <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Downloaded models</p>
                   <button
                     onClick={handleDeleteAllModels}
-                    disabled={isDeleting}
+                    disabled={isDeleting || installedModels.length === 0}
                     className="px-3 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1.5"
                   >
                     <Trash2 size={14} /> {isDeleting ? "Deleting..." : "Delete All"}
@@ -623,27 +645,39 @@ export default function SettingsModal() {
                 </div>
 
                 <div className="space-y-2">
-                  {AVAILABLE_MODELS.map((model) => (
-                    <div
-                      key={model.id}
-                      className="flex items-center justify-between gap-3 p-3.5 bg-[#1f1f1f] border border-white/5 rounded-xl"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-200 truncate">{model.name}</p>
-                        <p className="text-[10px] text-gray-500 uppercase tracking-wider">
-                          {model.provider} • {model.size}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => handleDeleteModel(model.id)}
-                        disabled={deletingModel === model.id || isDeleting}
-                        className="shrink-0 px-3 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1.5"
-                      >
-                        <Trash2 size={13} />
-                        {deletingModel === model.id ? "Deleting..." : "Delete"}
-                      </button>
+                  {!modelsLoaded ? (
+                    <div className="flex items-center gap-2 p-4 text-xs text-gray-500">
+                      <RefreshCw size={14} className="animate-spin" /> Checking downloaded models…
                     </div>
-                  ))}
+                  ) : installedModels.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-8 text-center text-gray-600">
+                      <HardDrive size={24} className="mb-2" />
+                      <p className="text-xs font-semibold uppercase tracking-wider">No models downloaded</p>
+                      <p className="text-[11px] mt-1">Select an engine in the sidebar to download one.</p>
+                    </div>
+                  ) : (
+                    AVAILABLE_MODELS.filter((model) => installedModels.includes(model.id)).map((model) => (
+                      <div
+                        key={model.id}
+                        className="flex items-center justify-between gap-3 p-3.5 bg-[#1f1f1f] border border-white/5 rounded-xl"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-200 truncate">{model.name}</p>
+                          <p className="text-[10px] text-gray-500 uppercase tracking-wider">
+                            {model.provider} • {model.size}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => handleDeleteModel(model.id)}
+                          disabled={deletingModel === model.id || isDeleting}
+                          className="shrink-0 px-3 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                          <Trash2 size={13} />
+                          {deletingModel === model.id ? "Deleting..." : "Delete"}
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
 
                 <p className="text-[11px] text-gray-500 leading-relaxed">
