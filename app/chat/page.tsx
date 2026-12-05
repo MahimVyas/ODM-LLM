@@ -529,20 +529,35 @@ export default function Home() {
       });
     } catch (error: any) {
       console.error("Failed to load engine:", error);
+      const msg = error.message || String(error);
 
       // 🛑 Handle storage quota exceeded specifically
       if (
         error.name === "QuotaExceededError" ||
-        error.message?.includes("QuotaExceeded") ||
-        error.message?.includes("quota") ||
-        error.message?.includes("storage")
+        msg.includes("QuotaExceeded") ||
+        msg.includes("quota") ||
+        msg.includes("storage")
       ) {
         alert(
-          `❌ Storage Quota Exceeded\n\nYour browser has run out of storage space for AI model weights.\n\nPlease:\n1. Go to Settings → "Clear Cache" to free up space\n2. Try a smaller model (e.g., Llama 3.2 1B ~800MB instead of Llama 3 8B ~5GB)\n3. Ensure you have sufficient disk space available\n\nError: ${error.message}`,
+          `❌ Storage Quota Exceeded\n\nYour browser has run out of storage space for AI model weights.\n\nPlease:\n1. Go to Settings → "Clear Cache" to free up space\n2. Try a smaller model (e.g., Llama 3.2 1B ~800MB instead of Llama 3 8B ~5GB)\n3. Ensure you have sufficient disk space available\n\nError: ${msg}`,
         );
-      } else {
+      }
+      // 🌐 Handle HuggingFace download / network errors
+      else if (
+        msg.includes("failed to fetch") ||
+        msg.includes("huggingface.co") ||
+        msg.includes("ArtifactIndexedDBCache") ||
+        msg.includes("TypeError") ||
+        msg.includes("network")
+      ) {
         alert(
-          `Initialization Failed: ${error.message || "Your device may not support WebGPU. Please check the browser console for details."}`,
+          `❌ Model Download Failed\n\nUnable to download model weights from HuggingFace.\n\nThis can happen due to:\n• Network connectivity issues\n• CORS restrictions blocking the download\n• Regional access restrictions\n\nSuggestions:\n1. Check your internet connection\n2. Try a different (smaller) model\n3. Use Cloud API mode instead (Settings → AI API Configuration)\n4. Try again in a few minutes\n\nError: ${msg}`,
+        );
+      }
+      // ⚙️ WebGPU / other errors
+      else {
+        alert(
+          `Initialization Failed: ${msg || "Your device may not support WebGPU. Please check the browser console for details."}`,
         );
       }
 
