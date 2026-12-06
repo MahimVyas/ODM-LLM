@@ -1,57 +1,145 @@
-# ODM — On-Device Multimodal Engine
+# ODM
 
-ODM is a privacy-conscious AI chat application built with Next.js. It supports local, browser-based inference with WebLLM and optional cloud inference through a user-configured AI provider. Conversations, model downloads, and API configuration are managed from a focused desktop interface.
+**On-Device Multimodal Engine** — a privacy-first AI chat app that runs language models directly in your browser with WebGPU, and optionally connects to cloud providers when you need more power.
 
-## Highlights
+<p>
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white" />
+  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" />
+  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white" />
+  <img alt="WebLLM" src="https://img.shields.io/badge/WebLLM-WebGPU-10B981" />
+  <img alt="License" src="https://img.shields.io/badge/license-not_set-lightgrey" />
+</p>
 
-- **Local AI in the browser** — Runs supported language models with WebGPU through `@mlc-ai/web-llm`.
-- **Optional cloud providers** — Connect OpenAI-compatible, Anthropic, Google, Groq, or custom endpoints and receive streamed responses.
-- **Sliding local context** — Retains the complete chat locally while sending the newest relevant turns to local models, preventing context-window errors from interrupting a long conversation.
-- **Model Insight panel** — Inspect the selected model, context budget, estimated token usage, generation state, features, and inference mode without leaving the chat.
-- **Image understanding** — Uses a local vision worker to classify uploaded images and add that context to a prompt.
-- **Persistent local data** — Chat history and cloud-provider configurations are stored in IndexedDB on the device.
-- **Model and storage controls** — Select local models, monitor download progress, and clear downloaded model caches when needed.
-- **Shareable conversations** — Copy a conversation, create a local share link, or share text through WhatsApp.
+ODM is a desktop-focused AI workspace built with Next.js. It runs supported language models locally through `@mlc-ai/web-llm` and WebGPU, or streams responses from a cloud provider you configure. Chats, model downloads and API keys never leave your device unless you explicitly use cloud mode.
+
+---
+
+## Table of contents
+
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [How inference works](#how-inference-works)
+- [Supported local models](#supported-local-models)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Usage](#usage)
+- [Project structure](#project-structure)
+- [Scripts](#scripts)
+- [Privacy and security](#privacy-and-security)
+- [Troubleshooting](#troubleshooting)
+
+---
+
+## Screenshots
+
+### Chat interface
+
+The main workspace: a focused conversation view with the model status, share actions and a collapsible sidebar.
+
+![ODM chat interface](docs/screenshots/chat.png)
+
+### Settings
+
+A categorized settings experience covering general status, appearance, models and storage, AI providers, and data privacy.
+
+![ODM settings](docs/screenshots/settings.png)
+
+### Cloud API providers
+
+Connect OpenAI-compatible, Anthropic, Google, Groq or custom endpoints. Keys are stored locally in IndexedDB.
+
+![Cloud API providers](docs/screenshots/api-providers.png)
+
+### Model selection
+
+Pick from the available on-device models, see which are already cached, and delete individual models to reclaim space.
+
+![Model selection](docs/screenshots/models.png)
+
+### Model Insight
+
+Inspect the active model's architecture, context budget, token usage, capabilities and generation details without leaving the chat.
+
+![Model Insight](docs/screenshots/model-insight.png)
+
+---
+
+## Features
+
+- **Local AI in the browser** — runs supported models with WebGPU through `@mlc-ai/web-llm`; prompts and responses stay on the device.
+- **Optional cloud inference** — stream responses from OpenAI-compatible, Anthropic, Google, Groq or custom providers.
+- **Sliding local context** — keeps the full conversation locally while sending the newest relevant turns to the model, so long chats don't hit the context window.
+- **Model Insight panel** — per-model architecture, quantization, context, license, speed, memory, capabilities and live token estimates.
+- **Model and storage management** — download, switch and delete individual models, a one-click **Performance mode** that keeps a single model, and a **persistent storage** request to protect downloads from eviction.
+- **Continue where you left off** — resumes the last used model (or any available one) when you open a chat without a loaded engine.
+- **Image understanding** — a local vision worker classifies uploaded images and adds that context to your prompt.
+- **Appearance options** — accent color, reduced motion and compact chat, persisted locally.
+- **Shareable conversations** — copy a conversation, create a local share link, or share text through WhatsApp.
+- **On-screen feedback and logs** — toasts, confirm dialogs and a full-screen log viewer instead of browser alerts.
+
+---
 
 ## How inference works
 
 ### Local mode
 
-Local models run in the browser using WebGPU and WebAssembly. Prompts and generated responses stay on the device. The bundled WebLLM configurations use a 4,096-token context window; ODM reserves room for the response and sends a sliding window of recent messages when a chat becomes long.
+Local models run in the browser using WebGPU and WebAssembly. Prompts and generated responses stay on your device. The bundled WebLLM configurations use a 4,096-token context window; ODM reserves room for the response and sends a sliding window of recent messages when a chat grows long.
+
+Model weights are cached in **IndexedDB** (a more generous backend than the Cache API), and ODM can request **persistent storage** so the browser does not evict them.
 
 ### Cloud mode
 
-When Cloud API mode is selected, ODM sends the conversation to the configured provider through the application’s streaming chat endpoint. API keys are stored locally in the browser’s IndexedDB. Review the privacy policy and data-handling terms of the selected provider before using cloud mode.
+When Cloud API mode is enabled, ODM sends the conversation to the configured provider through the app's streaming chat endpoint. API keys are stored locally in the browser's IndexedDB and sent directly to the provider. Review the selected provider's privacy policy and data-handling terms before using cloud mode.
+
+---
 
 ## Supported local models
 
-The model picker currently includes:
+| Model | Parameters | Approximate size | Best for |
+| --- | --- | --- | --- |
+| SmolLM2 360M | 360M | ~200 MB | Quick answers and low-power devices |
+| Llama 3.2 1B | 1.2B | ~800 MB | Everyday chat and drafting |
+| SmolLM2 1.7B | 1.7B | ~1.0 GB | Coding help and general reasoning |
+| Phi-3.5 Mini | 3.8B | ~2.0 GB | Math, logic and complex prompts |
 
-| Model | Intended use | Approximate download |
-| --- | --- | --- |
-| SmolLM2 360M | Fast, lightweight chat | 200 MB |
-| Llama 3.2 1B | Everyday chat | 800 MB |
-| SmolLM2 1.7B | General tasks and coding | 1 GB |
-| Phi-3.5 Mini | Reasoning and mathematical tasks | 2 GB |
+All bundled configurations use a 4,096-token context window. Actual speed and availability depend on your browser's WebGPU support, available memory and storage.
 
-Actual speed and availability depend on browser WebGPU support, available memory, and storage capacity.
+---
 
-## Requirements
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Framework | Next.js 16 (App Router), React 19 |
+| Styling | Tailwind CSS 4 |
+| Local inference | `@mlc-ai/web-llm` (MLC / WebGPU) |
+| Vision | Transformers.js |
+| Local data | Dexie + IndexedDB |
+| Auth | NextAuth (Google OAuth) |
+| Language | TypeScript |
+
+---
+
+## Getting started
+
+### Requirements
 
 - Node.js 20 or later
-- A modern desktop browser with WebGPU support (Chrome, Edge, or Safari where available)
+- A modern desktop browser with WebGPU support (Chrome, Edge or Safari where available)
 - Google OAuth credentials for sign-in
-- A provider API key only when using Cloud API mode
+- A provider API key only if you want cloud mode
 
-## Setup
-
-Install dependencies:
+### Installation
 
 ```bash
+git clone https://github.com/MahimVyas/ODM-LLM.git
+cd ODM-LLM
 npm install
 ```
 
-Create `.env.local`:
+### Environment variables
+
+Create `.env.local` in the project root:
 
 ```env
 GOOGLE_CLIENT_ID=your_google_client_id
@@ -59,7 +147,7 @@ GOOGLE_CLIENT_SECRET=your_google_client_secret
 NEXTAUTH_SECRET=your_nextauth_secret
 ```
 
-Start the development server:
+### Run
 
 ```bash
 npm run dev
@@ -67,32 +155,98 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-## Using Cloud API mode
+### Production build
 
-1. Sign in and open **Settings**.
-2. Add an API configuration with its provider, model name, and API key.
-3. Mark the configuration active.
-4. Select Cloud API mode and choose the configuration.
-5. Send a message; generated tokens stream into the active chat.
+```bash
+npm run build
+npm run start
+```
+
+---
+
+## Usage
+
+### Local chat
+
+1. Sign in.
+2. Open **Select AI Engine** from the sidebar and choose a model.
+3. Wait for the model to download and initialize.
+4. Send a prompt, or upload an image for local vision analysis.
+
+### Cloud API mode
+
+1. Sign in and open **Settings → AI Providers**.
+2. Add a configuration with its provider, model name and API key.
+3. Mark it as active.
+4. Toggle **Cloud API** in the sidebar and select the configuration.
+5. Send a message; tokens stream into the active chat.
+
+### Managing storage
+
+- **Settings → Models & Storage** lists downloaded models with per-model delete and **Delete All**.
+- **Performance mode** keeps a single model and removes the rest.
+- **Persistent storage** asks the browser to protect your downloads from automatic eviction.
+
+---
+
+## Project structure
+
+```
+ODM-LLM/
+├─ app/
+│  ├─ chat/page.tsx        # Main chat workspace
+│  ├─ api/                 # Auth, chat proxy and API-config routes
+│  ├─ worker.ts            # WebLLM inference worker
+│  ├─ vision-worker.ts     # Image classification worker
+│  └─ globals.css          # Tailwind + appearance CSS
+├─ components/
+│  ├─ Sidebar.tsx          # Collapsible navigation
+│  ├─ SettingsModal.tsx    # Categorized settings
+│  ├─ FeedbackOverlay.tsx  # Toasts, confirms and logs
+│  ├─ ModelInsight…        # Model Insight panel (in chat page)
+│  └─ OnboardingGuide.tsx
+├─ lib/
+│  ├─ models.ts            # Model list + WebLLM app config
+│  ├─ feedback.ts          # Global feedback store
+│  ├─ preferences.ts       # Persisted appearance settings
+│  ├─ db.ts                # Dexie database
+│  └─ store.ts             # UI store
+├─ docs/screenshots/       # README images
+└─ public/
+```
+
+---
 
 ## Scripts
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start the local development server |
+| `npm run dev` | Start the development server |
 | `npm run build` | Create a production build |
 | `npm run start` | Run the production server |
-| `npx tsc --noEmit` | Type-check the project |
+| `npm run lint` | Lint the project |
+| `npx tsc --noEmit` | Type-check without emitting |
 
-## Technology
+---
 
-- Next.js 16 and React 19
-- Tailwind CSS 4
-- WebLLM / MLC for local language-model inference
-- Transformers.js for local image classification
-- Dexie and IndexedDB for local persistence
-- NextAuth with Google OAuth
+## Privacy and security
 
-## Notes
+- Chat history, API keys and downloaded models are stored locally in IndexedDB.
+- Local inference runs entirely on your device; nothing is sent anywhere.
+- Cloud mode sends prompts only to the provider you configure.
+- Running untrusted code or prompts is always a risk — only use models and providers you trust.
 
-ODM is designed for desktop use. Local model responses can be inaccurate, and local inference requires significant GPU memory and browser storage. This repository does not currently include a license file; add one before redistributing the project.
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| WebGPU not available | Use a recent Chrome/Edge/Safari build with WebGPU enabled |
+| Model download fails | Check your connection, free storage, or switch to cloud mode |
+| Low storage warning | Delete unused models in **Settings → Models & Storage**, then retry |
+| Slow responses | Try a smaller model or enable **Performance mode** |
+
+---
+
+<p align="center">Built with Next.js, WebLLM and WebGPU.</p>

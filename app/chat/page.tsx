@@ -610,6 +610,9 @@ export default function Home() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  // Holds the latest startEngine so the cache-scan callback (declared earlier)
+  // never references the later `const` directly (avoids a TDZ error).
+  const startEngineRef = useRef<((modelId: string) => Promise<void>) | null>(null);
 
   const [isEngineLoading, setIsEngineLoading] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
@@ -718,7 +721,7 @@ export default function Home() {
         if (installedArr.length === 1) {
           // Exactly one model found: Boot it instantly!
           setActiveModelId(installedArr[0]);
-          startEngine(installedArr[0]);
+          startEngineRef.current?.(installedArr[0]);
         } else {
           // 0 models or Multiple models found: Pop the menu open automatically!
           setShowModelSelector(true);
@@ -1001,6 +1004,9 @@ export default function Home() {
       setIsEngineLoading(false);
     }
   };
+
+  // Keep the ref in sync so earlier-declared callbacks can invoke startEngine safely
+  startEngineRef.current = startEngine;
 
   // ▶️ Quick resume: pick the last used model (or an available one)
   const handleContinue = async () => {
@@ -1426,7 +1432,7 @@ export default function Home() {
 
       {isMobileMenuOpen && (
         <div
-          className="fixed inset-0 bg-black/60 z-40 md:hidden backdrop-blur-sm transition-opacity"
+          className="fixed inset-0 bg-black/60 z-40 md:hidden backdrop-blur-[2px] transition-opacity"
           onClick={() => setIsMobileMenuOpen(false)}
         />
       )}
@@ -1474,7 +1480,7 @@ export default function Home() {
       />
       {/* SHARE MODAL UI */}
       {showShareModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-[2px] animate-in fade-in duration-200">
           <div className="w-full max-w-sm bg-[#212121] border border-white/10 rounded-3xl shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between p-5 border-b border-white/5 bg-[#1A1A1A]">
               <h2 className="text-lg font-semibold text-white tracking-tight">
@@ -1536,7 +1542,7 @@ export default function Home() {
 
       {/* 🚀 NEW: THE MODEL SELECTOR MODAL */}
       {showModelSelector && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-[2px] animate-in fade-in duration-200">
           <div className="w-full max-w-2xl bg-[#2F2F2F] border border-white/10 rounded-3xl shadow-2xl p-6 sm:p-8 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-start mb-6">
               <div>
@@ -1651,7 +1657,7 @@ export default function Home() {
 
       {/* ☁️ NEW: THE API SELECTOR MODAL */}
       {showApiSelector && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-[2px] animate-in fade-in duration-200">
           <div className="w-full max-w-2xl bg-[#2F2F2F] border border-white/10 rounded-3xl shadow-2xl p-6 sm:p-8 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-start mb-6">
               <div>
@@ -2035,7 +2041,7 @@ export default function Home() {
             }`}
           >
             {selectedImage && (
-              <div className="absolute bottom-full mb-4 left-4 p-2 backdrop-blur-md bg-[#2F2F2F] rounded-2xl border border-white/10 shadow-xl">
+              <div className="absolute bottom-full mb-4 left-4 p-2 backdrop-blur-[2px] bg-[#2F2F2F] rounded-2xl border border-white/10 shadow-xl">
                 <img
                   src={selectedImage}
                   alt="Preview"

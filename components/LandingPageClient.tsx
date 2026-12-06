@@ -35,7 +35,7 @@ export default function LandingPageClient() {
   return (
     <div className="min-h-screen bg-[#212121] text-gray-50 font-sans selection:bg-gray-700 overflow-x-hidden">
       {/* Navigation */}
-      <nav className="fixed top-0 w-full z-50 backdrop-blur-md bg-[#212121]/80 border-b border-white/5">
+      <nav className="fixed top-0 w-full z-50 backdrop-blur-[2px] bg-[#212121]/80 border-b border-white/5">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           {/* 🚀 Updated Logo: No icon, larger text, crisp layout */}
           <div className="flex items-center font-bold text-2xl tracking-tighter cursor-default">

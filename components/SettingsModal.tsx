@@ -491,13 +491,13 @@ export default function SettingsModal() {
   );
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm overflow-y-auto">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-[2px] overflow-y-auto">
       <div
         className="w-full max-w-4xl bg-[#171717] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-300"
         style={{ maxHeight: "calc(100vh - 3rem)" }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-5 sm:p-6 border-b border-white/5 bg-[#171717]/80 shrink-0 backdrop-blur-md">
+        <div className="flex items-center justify-between p-5 sm:p-6 border-b border-white/5 bg-[#171717]/80 shrink-0 backdrop-blur-[2px]">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)]">
               <SettingsIcon size={20} />

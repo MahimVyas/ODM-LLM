@@ -62,7 +62,7 @@ function NoticeToast({ notice }: { notice: NoticeItem }) {
           className="shrink-0 mt-0.5"
           style={{ color }}
         />
-        <div className="flex-1 min-w-0 max-h-[calc(70vh-2.5rem)] overflow-y-auto whitespace-pre-line break-words text-sm sm:text-[15px] leading-relaxed text-gray-100">
+        <div className="flex-1 min-w-0 max-h-[calc(70vh-2.5rem)] overflow-y-auto whitespace-pre-line break-words text-center text-base sm:text-lg leading-relaxed text-gray-100">
           {notice.message}
         </div>
       </div>
@@ -106,7 +106,7 @@ export default function FeedbackOverlay() {
 
       {/* Confirm dialog */}
       {confirmRequest && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/70 backdrop-blur-[2px]">
           <div className="w-full max-w-sm bg-[#1f1f1f] border border-white/10 rounded-2xl shadow-2xl p-6 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-start gap-3 mb-5">
               <div
