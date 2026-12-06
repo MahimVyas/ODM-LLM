@@ -20,6 +20,7 @@ import {
   Monitor,
   Sparkles,
   RefreshCw,
+  Zap,
 } from "lucide-react";
 import { db, type ApiConfig } from "@/lib/db";
 import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
@@ -79,6 +80,7 @@ export default function SettingsModal() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deletingModel, setDeletingModel] = useState<string | null>(null);
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
+  const [isPersisted, setIsPersisted] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [installedModels, setInstalledModels] = useState<string[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
@@ -121,10 +123,79 @@ export default function SettingsModal() {
         const estimate = await navigator.storage.estimate();
         setStorage({ usage: estimate.usage || 0, quota: estimate.quota || 0 });
       }
+      if (navigator.storage?.persisted) {
+        setIsPersisted(await navigator.storage.persisted());
+      }
     } catch (e: any) {
       addLog("warn", "Could not read storage estimate", String(e));
     }
   }, []);
+
+  const requestPersistentStorage = async () => {
+    try {
+      if (!navigator.storage?.persist) {
+        notify("Persistent storage is not supported in this browser.", "warn");
+        return;
+      }
+      const granted = await navigator.storage.persist();
+      setIsPersisted(granted);
+      await refreshStorage();
+      notify(
+        granted
+          ? "Persistent storage granted. Your models are less likely to be evicted."
+          : "Persistent storage was not granted by the browser.",
+        granted ? "success" : "warn",
+      );
+    } catch (e: any) {
+      addLog("error", "Failed to request persistent storage", e?.stack || String(e));
+      notify("Could not request persistent storage.", "error");
+    }
+  };
+
+  // ⚡ Performance mode: keep a single model, delete the rest
+  const handleOptimizePerformance = async () => {
+    if (installedModels.length <= 1) {
+      notify("Only one model is downloaded already.", "info");
+      return;
+    }
+    const ok = await confirmDialog(
+      "Performance mode keeps only ONE model and deletes the others to save space and improve performance.\n\nThe most recently used model is kept if available. Continue?",
+      { confirmLabel: "Optimize", danger: true },
+    );
+    if (!ok) return;
+
+    const lastUsed =
+      typeof window !== "undefined" ? localStorage.getItem("odm_last_model") : null;
+    const keepId =
+      lastUsed && installedModels.includes(lastUsed)
+        ? lastUsed
+        : installedModels[0];
+    const toDelete = installedModels.filter((id) => id !== keepId);
+
+    setIsDeleting(true);
+    try {
+      await Promise.all(
+        toDelete.map((id) =>
+          deleteModelAllInfoInCache(id, ENGINE_APP_CONFIG).catch((e) => {
+            addLog("warn", `Failed to delete ${id}`, String(e));
+          }),
+        ),
+      );
+      setInstalledModels([keepId]);
+      window.dispatchEvent(new Event("odm:modelsCleared"));
+      await refreshStorage();
+      const kept = AVAILABLE_MODELS.find((m) => m.id === keepId);
+      notify(
+        `Performance mode enabled. Kept ${kept?.name || "one model"}.`,
+        "success",
+      );
+    } catch (e: any) {
+      addLog("error", "Failed to optimize models", e?.stack || String(e));
+      notify("Failed to optimize models.", "error");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const refreshInstalledModels = useCallback(async () => {
     try {
@@ -640,6 +711,45 @@ export default function SettingsModal() {
                   ) : (
                     <p className="text-xs text-gray-500">Storage estimate unavailable in this browser.</p>
                   )}
+                </div>
+
+                {/* 💾 Persistent storage */}
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-white">Persistent storage</p>
+                    <p className="text-xs text-gray-500">
+                      {isPersisted
+                        ? "Granted. Your models are protected from automatic eviction."
+                        : "Ask the browser to keep your models instead of evicting them under pressure."}
+                    </p>
+                  </div>
+                  <button
+                    onClick={requestPersistentStorage}
+                    disabled={isPersisted}
+                    className="shrink-0 px-3 py-2 text-xs font-semibold bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isPersisted ? "Enabled" : "Enable"}
+                  </button>
+                </div>
+
+                {/* ⚡ Performance mode */}
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-white flex items-center gap-2">
+                      <Zap size={14} className="text-amber-400" /> Performance mode
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      Keep only one model loaded at a time and remove the others to save
+                      space and improve performance.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleOptimizePerformance}
+                    disabled={isDeleting || installedModels.length <= 1}
+                    className="shrink-0 px-3 py-2 text-xs font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-400 hover:bg-amber-500/20 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Optimize
+                  </button>
                 </div>
 
                 <div className="flex items-center justify-between">

@@ -81,10 +81,10 @@ const MessageItem = memo(
           className={`flex flex-col gap-1.5 w-full ${role === "user" ? "items-end" : "items-start"}`}
         >
           <div
-            className={`px-5 py-3.5 max-w-[90%] md:max-w-[80%] overflow-x-auto ${
+            className={`px-5 py-3.5 overflow-x-auto ${
               role === "user"
-                ? "bg-[#2F2F2F] text-gray-100 rounded-3xl whitespace-pre-wrap"
-                : "bg-transparent text-gray-100"
+                ? "max-w-[90%] md:max-w-[80%] bg-[#2F2F2F] text-gray-100 rounded-3xl whitespace-pre-wrap"
+                : "w-full max-w-full bg-transparent text-gray-100"
             }`}
           >
             {role === "user" ? (
@@ -1916,7 +1916,7 @@ export default function Home() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4 max-w-4xl w-full mx-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4 max-w-5xl w-full mx-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {messages.length === 0 && !streamingContent && !isThinking && !visionStatus ? (
             <div className="h-full flex flex-col items-center justify-center text-gray-500 space-y-4">
               <div className="text-5xl font-bold tracking-tighter text-gray-200 mb-2 select-none cursor-default">
@@ -1946,15 +1946,31 @@ export default function Home() {
               )}
             </div>
           ) : (
-            <div className="chat-scroll space-y-6">
-              {messages.map((msg: any, idx: number) => (
-                <MessageItem
-                  key={idx}
-                  role={msg.role}
-                  content={msg.content}
-                  onEdit={handleEditPrompt}
-                />
-              ))}
+            <>
+              {!useCloudApi && !engineRef.current && continueTarget && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#1f1f1f] border border-white/10">
+                  <span className="text-xs text-gray-400">
+                    No model is loaded for this chat.
+                  </span>
+                  <button
+                    onClick={handleContinue}
+                    disabled={isEngineLoading}
+                    className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Play size={14} />
+                    Continue with {continueTarget.name}
+                  </button>
+                </div>
+              )}
+              <div className="chat-scroll space-y-6">
+                {messages.map((msg: any, idx: number) => (
+                  <MessageItem
+                    key={idx}
+                    role={msg.role}
+                    content={msg.content}
+                    onEdit={handleEditPrompt}
+                  />
+                ))}
 
               {(isThinking || streamingContent || visionStatus) && (
                 <div className="flex justify-start mb-6 w-full">
@@ -1999,7 +2015,8 @@ export default function Home() {
                 </div>
               )}
               <div ref={messagesEndRef} className="h-4 w-full shrink-0" />
-            </div>
+              </div>
+            </>
           )}
         </main>
 
