@@ -544,20 +544,29 @@ export default function SettingsModal() {
                 <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
                   <p className="text-sm font-medium text-white mb-1">Accent color</p>
                   <p className="text-xs text-gray-500 mb-3">Used for highlights across the interface.</p>
-                  <div className="flex gap-3">
-                    {(Object.keys(ACCENT_COLORS) as Accent[]).map((key) => (
-                      <button
-                        key={key}
-                        onClick={() => setAccent(key)}
-                        title={key}
-                        className={`w-9 h-9 rounded-full border-2 flex items-center justify-center transition-transform hover:scale-110 ${
-                          accent === key ? "border-white" : "border-transparent"
-                        }`}
-                        style={{ backgroundColor: ACCENT_COLORS[key] }}
-                      >
-                        {accent === key && <Check size={16} className="text-white" />}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap gap-3">
+                    {(Object.keys(ACCENT_COLORS) as Accent[]).map((key) => {
+                      const isLight = key === "white" || key === "amber";
+                      return (
+                        <button
+                          key={key}
+                          onClick={() => setAccent(key)}
+                          title={key}
+                          className={`w-9 h-9 rounded-full border-2 flex items-center justify-center transition-transform hover:scale-110 ${
+                            accent === key
+                              ? key === "white"
+                                ? "border-gray-400"
+                                : "border-white"
+                              : "border-transparent"
+                          }`}
+                          style={{ backgroundColor: ACCENT_COLORS[key] }}
+                        >
+                          {accent === key && (
+                            <Check size={16} className={isLight ? "text-black" : "text-white"} />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

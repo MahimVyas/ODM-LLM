@@ -27,6 +27,8 @@ import {
   Zap,
   Terminal,
   Trash2,
+  Play,
+  Database,
 } from "lucide-react";
 import {
   CreateWebWorkerMLCEngine,
@@ -50,6 +52,8 @@ import {
   confirmDialog,
 } from "@/lib/feedback";
 import { usePreferences, ACCENT_COLORS } from "@/lib/preferences";
+
+const LAST_MODEL_KEY = "odm_last_model";
 
 const MessageItem = memo(
   ({
@@ -273,6 +277,89 @@ function ModelInsightPanel({
             </div>
           </section>
 
+          {/* 📊 Per-model technical details (local models) */}
+          {!useCloudApi && activeModel && (
+            <section className="space-y-3">
+              <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+                <Database size={14} className="text-blue-400" />
+                Model Details
+              </h3>
+              <div className="space-y-2">
+                {[
+                  ["Architecture", activeModel.architecture],
+                  ["Quantization", activeModel.quantization],
+                  ["Native context", `${activeModel.contextWindow.toLocaleString()} tokens`],
+                  ["Parameters", activeModel.params],
+                  ["Download size", activeModel.size],
+                  ["License", activeModel.license],
+                  ["Speed", activeModel.speed],
+                  ["Memory", activeModel.memory],
+                ].map(([label, value]) => (
+                  <div
+                    key={label}
+                    className="flex justify-between gap-3 p-3 bg-[#1f1f1f] border border-white/5 rounded-xl"
+                  >
+                    <span className="text-xs text-gray-500 shrink-0">{label}</span>
+                    <span className="text-xs font-medium text-gray-200 text-right">
+                      {value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <div className="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">
+                  Best for
+                </div>
+                <p className="text-xs text-gray-300 leading-relaxed">
+                  {activeModel.bestFor}
+                </p>
+              </div>
+              <div className="p-3 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                <div className="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">
+                  Capabilities
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeModel.capabilities.map((cap: string) => (
+                    <span
+                      key={cap}
+                      className="px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-semibold"
+                    >
+                      {cap}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ☁️ Cloud provider details */}
+          {useCloudApi && activeApiConfig && (
+            <section className="space-y-3">
+              <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+                <Database size={14} className="text-blue-400" />
+                Provider Details
+              </h3>
+              <div className="space-y-2">
+                {[
+                  ["Provider", activeApiConfig.provider],
+                  ["Model", activeApiConfig.model],
+                  ["Endpoint", activeApiConfig.baseUrl || "Default"],
+                  ["Key", "•••• stored locally"],
+                ].map(([label, value]) => (
+                  <div
+                    key={label}
+                    className="flex justify-between gap-3 p-3 bg-[#1f1f1f] border border-white/5 rounded-xl"
+                  >
+                    <span className="text-xs text-gray-500 shrink-0">{label}</span>
+                    <span className="text-xs font-medium text-gray-200 text-right truncate">
+                      {value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           <section className="space-y-3">
             <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
               <FileText size={14} className="text-blue-400" />
@@ -480,7 +567,28 @@ export default function Home() {
   const [activeModelId, setActiveModelId] = useState<string>(
     AVAILABLE_MODELS[0].id,
   );
+  const [lastModelId, setLastModelId] = useState<string | null>(null);
   const activeModel = AVAILABLE_MODELS.find((m) => m.id === activeModelId);
+
+  useEffect(() => {
+    try {
+      setLastModelId(localStorage.getItem(LAST_MODEL_KEY));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // ▶️ Target for the Continue action: last used model if still available,
+  // otherwise any available (downloaded, else first) model.
+  const continuePool =
+    installedModels.length > 0
+      ? installedModels
+      : AVAILABLE_MODELS.map((m) => m.id);
+  const continueTargetId =
+    lastModelId && continuePool.includes(lastModelId)
+      ? lastModelId
+      : continuePool[0];
+  const continueTarget = AVAILABLE_MODELS.find((m) => m.id === continueTargetId);
 
   const dbMessages = useLiveQuery(
     async () => {
@@ -781,6 +889,14 @@ export default function Home() {
       return;
     }
 
+    // 💾 Remember the last used model for the Continue action
+    try {
+      localStorage.setItem(LAST_MODEL_KEY, modelId);
+      setLastModelId(modelId);
+    } catch {
+      /* ignore */
+    }
+
     // 🔍 Check WebGPU availability and storage quota before attempting to init
     try {
       const nav = navigator as any;
@@ -884,6 +1000,17 @@ export default function Home() {
     } finally {
       setIsEngineLoading(false);
     }
+  };
+
+  // ▶️ Quick resume: pick the last used model (or an available one)
+  const handleContinue = async () => {
+    if (!continueTargetId) {
+      setShowModelSelector(true);
+      return;
+    }
+    setActiveModelId(continueTargetId);
+    setShowModelSelector(false);
+    await startEngine(continueTargetId);
   };
 
   // 🗑️ Delete a single locally cached model
@@ -1475,6 +1602,16 @@ export default function Home() {
               ))}
             </div>
 
+            {continueTarget && (
+              <button
+                onClick={handleContinue}
+                disabled={isDeletingModel}
+                className="w-full mb-3 py-3 bg-[#212121] hover:bg-[#1A1A1A] border border-emerald-500/30 text-emerald-400 rounded-xl font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Play size={16} /> Continue with {continueTarget.name}
+              </button>
+            )}
+
             <div className="flex gap-3 pt-4 border-t border-white/5">
               <button
                 onClick={() => setShowModelSelector(false)}
@@ -1610,7 +1747,7 @@ export default function Home() {
 
       <div className="flex-1 flex flex-col relative min-w-0 h-full w-full">
         <header className="shrink-0 sticky top-0 w-full z-20 bg-[#212121] border-b border-white/5 relative">
-          <div className="max-w-4xl mx-auto px-2 sm:px-4 py-3 flex items-center justify-between">
+          <div className="max-w-5xl mx-auto px-2 sm:px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2 sm:gap-3">
               <button
                 onClick={() => setIsMobileMenuOpen(true)}
@@ -1779,7 +1916,7 @@ export default function Home() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4 max-w-3xl w-full mx-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4 max-w-4xl w-full mx-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {messages.length === 0 && !streamingContent && !isThinking && !visionStatus ? (
             <div className="h-full flex flex-col items-center justify-center text-gray-500 space-y-4">
               <div className="text-5xl font-bold tracking-tighter text-gray-200 mb-2 select-none cursor-default">
@@ -1797,6 +1934,16 @@ export default function Home() {
                     ? "AI loaded. Upload an image or send a prompt."
                     : "Initialize AI engine to begin."}
               </p>
+              {!useCloudApi && !engineRef.current && continueTarget && (
+                <button
+                  onClick={handleContinue}
+                  disabled={isEngineLoading}
+                  className="mt-2 flex items-center gap-2 px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl font-semibold shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Play size={16} />
+                  Continue with {continueTarget.name}
+                </button>
+              )}
             </div>
           ) : (
             <div className="chat-scroll space-y-6">
@@ -1860,7 +2007,7 @@ export default function Home() {
         <footer className="shrink-0 w-full z-10 pb-4 sm:pb-6 pt-2 px-4 sm:px-6 bg-[#212121]">
           {/* 🚀 FIX: Added smooth slide-up animation. Hidden when engineRef is null! */}
           <div
-            className={`max-w-3xl mx-auto relative transform transition-all duration-700 ease-out ${
+            className={`max-w-4xl mx-auto relative transform transition-all duration-700 ease-out ${
               engineRef.current || (useCloudApi && activeApiConfig)
                 ? "translate-y-0 opacity-100"
                 : "translate-y-24 opacity-0 pointer-events-none"
