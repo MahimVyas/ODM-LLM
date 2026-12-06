@@ -17,10 +17,12 @@ interface PreferencesState {
   reduceMotion: boolean;
   compact: boolean;
   visionTasks: string[];
+  unloadVisionAfterUse: boolean;
   setAccent: (accent: Accent) => void;
   setReduceMotion: (reduceMotion: boolean) => void;
   setCompact: (compact: boolean) => void;
   setVisionTasks: (tasks: string[]) => void;
+  setUnloadVisionAfterUse: (value: boolean) => void;
 }
 
 export const usePreferences = create<PreferencesState>()(
@@ -30,10 +32,12 @@ export const usePreferences = create<PreferencesState>()(
       reduceMotion: false,
       compact: false,
       visionTasks: DEFAULT_VISION_TASKS,
+      unloadVisionAfterUse: false,
       setAccent: (accent) => set({ accent }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
       setCompact: (compact) => set({ compact }),
       setVisionTasks: (visionTasks) => set({ visionTasks }),
+      setUnloadVisionAfterUse: (unloadVisionAfterUse) => set({ unloadVisionAfterUse }),
     }),
     { name: "odm-preferences" },
   ),

@@ -720,6 +720,7 @@ export default function Home() {
   const compact = usePreferences((s) => s.compact);
   const visionTasks = usePreferences((s) => s.visionTasks);
   const setVisionTasks = usePreferences((s) => s.setVisionTasks);
+  const unloadVisionAfterUse = usePreferences((s) => s.unloadVisionAfterUse);
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--accent", ACCENT_COLORS[accent]);
@@ -957,13 +958,19 @@ export default function Home() {
         const estimate = await navigator.storage.estimate();
         const quotaGB = (estimate.quota || 0) / (1024 * 1024 * 1024);
         const usageGB = (estimate.usage || 0) / (1024 * 1024 * 1024);
-        const freeGB = quotaGB - usageGB;
+        // The browser can report usage slightly above quota; never show negative.
+        const freeGB = Math.max(0, quotaGB - usageGB);
+        const overQuota = usageGB >= quotaGB;
 
         // Warn if less than 1GB free (smallest model is ~800MB).
         // Only run the check when a storage estimate with a real quota is available.
         if (quotaGB > 0 && freeGB < 1) {
           showNotice(
-            `⚠️ Low Storage Space\n\nOnly ${freeGB.toFixed(1)} GB free of ${quotaGB.toFixed(1)} GB quota.\n\nModel downloads require significant space (Llama 3.2 1B ~800MB, Llama 3 8B ~5GB).\n\nPlease clear cache in Settings or free up disk space before continuing.\n\nTip: You can delete individual downloaded models from the model selector to free up space faster.`,
+            `⚠️ Low Storage Space\n\n${
+              overQuota
+                ? `Storage is full (${usageGB.toFixed(1)} GB used of ${quotaGB.toFixed(1)} GB quota).`
+                : `Only ${freeGB.toFixed(1)} GB free of ${quotaGB.toFixed(1)} GB quota.`
+            }\n\nThe quota is set by your browser and shared by model weights, vision models, chat history and other site data. Model downloads need significant space.\n\nFree up space in Settings → Models & Storage (delete unused models and vision models), or free disk space and reload.\n\nTip: enabling persistent storage in Settings helps the browser keep your models.`,
           );
           setIsEngineLoading(false);
           return;
@@ -1348,6 +1355,9 @@ export default function Home() {
         setVisionStatus("");
         setVisionResults(results);
         imageContext = summarizeVisionResults(results);
+        if (unloadVisionAfterUse) {
+          visionWorkerRef.current?.postMessage({ type: "unload" });
+        }
       }
 
       const promptWithContext = imageContext

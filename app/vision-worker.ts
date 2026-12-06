@@ -207,6 +207,21 @@ async function runTask(
 
 self.onmessage = async (event) => {
   const { type, imageData, tasks, options } = event.data ?? {};
+
+  // 🧹 Free in-memory pipelines (keeps the downloaded cache intact)
+  if (type === "unload") {
+    for (const instance of pipelines.values()) {
+      try {
+        instance?.dispose?.();
+      } catch {
+        /* ignore */
+      }
+    }
+    pipelines.clear();
+    post({ status: "unloaded" });
+    return;
+  }
+
   if (type !== "analyze") return;
 
   const requested: TaskName[] = (

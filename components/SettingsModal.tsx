@@ -21,13 +21,14 @@ import {
   Sparkles,
   RefreshCw,
   Zap,
+  Camera,
 } from "lucide-react";
 import { db, type ApiConfig } from "@/lib/db";
 import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
 import { deleteModelAllInfoInCache, hasModelInCache } from "@mlc-ai/web-llm";
 import { notify, confirmDialog, addLog, useFeedbackStore } from "@/lib/feedback";
 import { usePreferences, ACCENT_COLORS, type Accent } from "@/lib/preferences";
-import { VISION_TASKS } from "@/lib/vision";
+import { VISION_TASKS, VISION_MODELS } from "@/lib/vision";
 import { useState, useEffect, useCallback } from "react";
 
 type TabId = "general" | "appearance" | "models" | "providers" | "data";
@@ -106,6 +107,8 @@ export default function SettingsModal() {
   const setCompact = usePreferences((s) => s.setCompact);
   const visionTasks = usePreferences((s) => s.visionTasks);
   const setVisionTasks = usePreferences((s) => s.setVisionTasks);
+  const unloadVisionAfterUse = usePreferences((s) => s.unloadVisionAfterUse);
+  const setUnloadVisionAfterUse = usePreferences((s) => s.setUnloadVisionAfterUse);
 
   const logCount = useFeedbackStore((s) => s.logs.length);
   const openLogs = useFeedbackStore((s) => s.openLogs);
@@ -287,6 +290,54 @@ export default function SettingsModal() {
     } catch (e: any) {
       addLog("error", "Failed to delete models", e?.stack || String(e));
       notify("Failed to delete models.", "error");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  // 👁️ Delete cached vision model weights (per task or all)
+  const handleDeleteVisionModels = async (taskIds?: string[]) => {
+    if (!("caches" in window)) {
+      notify("The Cache API is unavailable in this browser.", "warn");
+      return;
+    }
+    const ids = taskIds
+      ? taskIds.flatMap((t) => VISION_MODELS[t] || [])
+      : Array.from(new Set(Object.values(VISION_MODELS).flat()));
+    const label = taskIds
+      ? taskIds.map((t) => VISION_TASKS.find((v) => v.id === t)?.label || t).join(", ")
+      : "all vision models";
+    const ok = await confirmDialog(`Delete cached ${label}?\n\nThey will re-download when used again.`, {
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+
+    setIsDeleting(true);
+    try {
+      let removed = 0;
+      const keys = await caches.keys();
+      for (const key of keys) {
+        if (!key.toLowerCase().includes("transformers")) continue;
+        const cache = await caches.open(key);
+        const requests = await cache.keys();
+        for (const request of requests) {
+          if (ids.some((id) => request.url.includes(id))) {
+            await cache.delete(request);
+            removed += 1;
+          }
+        }
+      }
+      await refreshStorage();
+      notify(
+        removed
+          ? `Deleted ${removed} vision model file${removed === 1 ? "" : "s"}.`
+          : "No cached vision files were found.",
+        removed ? "success" : "info",
+      );
+    } catch (e: any) {
+      addLog("error", "Failed to delete vision models", e?.stack || String(e));
+      notify("Failed to delete vision models.", "error");
     } finally {
       setIsDeleting(false);
     }
@@ -723,7 +774,7 @@ export default function SettingsModal() {
                     <p className="text-xs text-gray-500">
                       {isPersisted
                         ? "Granted. Your models are protected from automatic eviction."
-                        : "Ask the browser to keep your models instead of evicting them under pressure."}
+                        : "Ask the browser to keep your models instead of evicting them. The quota itself is set by the browser and can't be raised by the app."}
                     </p>
                   </div>
                   <button
@@ -805,6 +856,52 @@ export default function SettingsModal() {
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* 👁️ Vision model cache */}
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                  <div className="flex items-center justify-between gap-3 mb-2">
+                    <p className="text-sm font-medium text-white flex items-center gap-2">
+                      <Camera size={14} className="text-emerald-400" /> Vision model cache
+                    </p>
+                    <button
+                      onClick={() => handleDeleteVisionModels()}
+                      disabled={isDeleting}
+                      className="shrink-0 px-3 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      Delete All
+                    </button>
+                  </div>
+                  <p className="text-xs text-gray-500 mb-3">
+                    Vision weights are cached after use. Delete them to reclaim space.
+                  </p>
+                  <div className="flex items-center justify-between gap-3 p-2.5 mb-3 bg-[#0a0a0a] border border-white/5 rounded-lg">
+                    <div>
+                      <p className="text-xs font-medium text-gray-200">Unload after use</p>
+                      <p className="text-[10px] text-gray-500">
+                        Free vision memory when done (keeps the download cache).
+                      </p>
+                    </div>
+                    <Toggle checked={unloadVisionAfterUse} onChange={setUnloadVisionAfterUse} />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {VISION_TASKS.map((task) => (
+                      <div
+                        key={task.id}
+                        className="flex items-center justify-between gap-2 p-2.5 bg-[#0a0a0a] border border-white/5 rounded-lg"
+                      >
+                        <span className="text-xs text-gray-300 truncate">{task.label}</span>
+                        <button
+                          onClick={() => handleDeleteVisionModels([task.id])}
+                          disabled={isDeleting}
+                          className="shrink-0 p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors disabled:opacity-50"
+                          title={`Delete ${task.label} weights`}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
