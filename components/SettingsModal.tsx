@@ -39,6 +39,17 @@ const TABS: { id: TabId; label: string; icon: typeof SettingsIcon; description: 
   { id: "data", label: "Data & Privacy", icon: Shield, description: "Local data and privacy" },
 ];
 
+const VISION_TASKS: { id: string; label: string; hint: string }[] = [
+  { id: "classification", label: "Classification", hint: "Identify the main object" },
+  { id: "captioning", label: "Captioning", hint: "Describe the image in a sentence" },
+  { id: "ocr", label: "OCR", hint: "Extract text from the image" },
+  { id: "detection", label: "Object detection", hint: "Locate multiple objects" },
+  { id: "embeddings", label: "Embeddings", hint: "CLIP feature vector" },
+  { id: "zeroshot", label: "Zero-shot", hint: "Classify against custom labels" },
+  { id: "segmentation", label: "Segmentation", hint: "Label image regions" },
+  { id: "depth", label: "Depth", hint: "Estimate a depth map" },
+];
+
 function formatBytes(bytes: number) {
   if (!bytes) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -103,6 +114,8 @@ export default function SettingsModal() {
   const setReduceMotion = usePreferences((s) => s.setReduceMotion);
   const compact = usePreferences((s) => s.compact);
   const setCompact = usePreferences((s) => s.setCompact);
+  const visionTasks = usePreferences((s) => s.visionTasks);
+  const setVisionTasks = usePreferences((s) => s.setVisionTasks);
 
   const logCount = useFeedbackStore((s) => s.logs.length);
   const openLogs = useFeedbackStore((s) => s.openLogs);
@@ -750,6 +763,59 @@ export default function SettingsModal() {
                   >
                     Optimize
                   </button>
+                </div>
+
+                {/* 👁️ Vision tasks */}
+                <div className="p-4 bg-[#1f1f1f] border border-white/5 rounded-xl">
+                  <p className="text-sm font-medium text-white flex items-center gap-2 mb-1">
+                    <Sparkles size={14} className="text-emerald-400" /> Vision tasks
+                  </p>
+                  <p className="text-xs text-gray-500 mb-3">
+                    Pipelines run only when enabled, loaded lazily and cached. Fewer tasks means
+                    faster, lighter analysis on low-end devices.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {VISION_TASKS.map((task) => {
+                      const enabled = visionTasks.includes(task.id);
+                      return (
+                        <button
+                          key={task.id}
+                          onClick={() =>
+                            setVisionTasks(
+                              enabled
+                                ? visionTasks.filter((t) => t !== task.id)
+                                : [...visionTasks, task.id],
+                            )
+                          }
+                          className={`flex items-start justify-between gap-2 p-2.5 rounded-lg border text-left transition-colors ${
+                            enabled
+                              ? "bg-emerald-500/10 border-emerald-500/20"
+                              : "bg-[#0a0a0a] border-white/5 hover:border-white/10"
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span
+                              className={`block text-xs font-semibold ${
+                                enabled ? "text-emerald-400" : "text-gray-300"
+                              }`}
+                            >
+                              {task.label}
+                            </span>
+                            <span className="block text-[10px] text-gray-500">{task.hint}</span>
+                          </span>
+                          <span
+                            className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                              enabled
+                                ? "bg-emerald-500 border-emerald-500"
+                                : "border-gray-600"
+                            }`}
+                          >
+                            {enabled && <Check size={11} className="text-gray-900" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between">

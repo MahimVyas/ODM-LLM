@@ -55,6 +55,35 @@ import { usePreferences, ACCENT_COLORS } from "@/lib/preferences";
 
 const LAST_MODEL_KEY = "odm_last_model";
 
+function summarizeVisionResults(results: Record<string, any>): string {
+  const parts: string[] = [];
+  if (typeof results.captioning === "string" && results.captioning)
+    parts.push(`Caption: ${results.captioning}`);
+  if (Array.isArray(results.classification) && results.classification.length)
+    parts.push(
+      `Objects: ${results.classification
+        .map((c: any) => `${c.label} (${Math.round((c.score || 0) * 100)}%)`)
+        .join(", ")}`,
+    );
+  if (typeof results.ocr === "string" && results.ocr.trim())
+    parts.push(`OCR text: ${results.ocr.trim().slice(0, 1000)}`);
+  if (Array.isArray(results.detection) && results.detection.length)
+    parts.push(`Detected: ${results.detection.map((d: any) => d.label).join(", ")}`);
+  if (Array.isArray(results.zeroshot) && results.zeroshot.length)
+    parts.push(
+      `Scene: ${results.zeroshot
+        .map((z: any) => `${z.label} (${Math.round((z.score || 0) * 100)}%)`)
+        .join(", ")}`,
+    );
+  if (Array.isArray(results.segmentation) && results.segmentation.length)
+    parts.push(`Segments: ${results.segmentation.map((s: any) => s.label).join(", ")}`);
+  if (results.embeddings)
+    parts.push(`Embedding: ${results.embeddings.dimensions}-dim feature vector`);
+  if (results.depth)
+    parts.push(`Depth map: ${results.depth.width}×${results.depth.height}`);
+  return parts.join("\n");
+}
+
 const MessageItem = memo(
   ({
     role,
@@ -621,6 +650,7 @@ export default function Home() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [visionStatus, setVisionStatus] = useState("");
+  const [visionResults, setVisionResults] = useState<Record<string, any> | null>(null);
   const [streamingContent, setStreamingContent] = useState("");
   const [showInsight, setShowInsight] = useState(false);
 
@@ -687,6 +717,7 @@ export default function Home() {
   const accent = usePreferences((s) => s.accent);
   const reduceMotion = usePreferences((s) => s.reduceMotion);
   const compact = usePreferences((s) => s.compact);
+  const visionTasks = usePreferences((s) => s.visionTasks);
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--accent", ACCENT_COLORS[accent]);
@@ -1292,26 +1323,33 @@ export default function Home() {
     setStreamingContent("");
 
     try {
-      let imageCaption = "";
+      let imageContext = "";
       if (selectedImage && visionWorkerRef.current) {
         setVisionStatus("Analyzing image...");
-        imageCaption = await new Promise<string>((resolve, reject) => {
-          const worker = visionWorkerRef.current!;
-          worker.onmessage = (e) => {
-            if (e.data.status === "complete") resolve(e.data.caption);
-            else if (e.data.status === "error") reject("Vision error");
-            else setVisionStatus(e.data.message);
-          };
-          worker.postMessage({
-            type: "analyze",
-            imageData: fileInputRef.current?.dataset.base64 || selectedImage,
-          });
-        });
+        setVisionResults(null);
+        const results = await new Promise<Record<string, any>>(
+          (resolve, reject) => {
+            const worker = visionWorkerRef.current!;
+            worker.onmessage = (e) => {
+              if (e.data.status === "complete") resolve(e.data.results || {});
+              else if (e.data.status === "error") reject("Vision error");
+              else setVisionStatus(e.data.message);
+            };
+            worker.postMessage({
+              type: "analyze",
+              imageData: fileInputRef.current?.dataset.base64 || selectedImage,
+              tasks: visionTasks,
+              options: { labels: ["a photo", "a diagram", "a screenshot", "a text document"] },
+            });
+          },
+        );
         setVisionStatus("");
+        setVisionResults(results);
+        imageContext = summarizeVisionResults(results);
       }
 
-      const promptWithContext = imageCaption
-        ? `[System Context: The user has uploaded an image. A local vision model analyzed it and detected: "${imageCaption}". Use this context to answer the user's prompt.] \n\nUser prompt: ${finalPrompt}`
+      const promptWithContext = imageContext
+        ? `[System Context: The user has uploaded an image. A local vision pipeline analyzed it and produced:\n${imageContext}\nUse this context to answer the user's prompt.]\n\nUser prompt: ${finalPrompt}`
         : finalPrompt;
 
       setSelectedImage(null);
@@ -2032,6 +2070,59 @@ export default function Home() {
 
         {/* --- BOTTOM INPUT BAR --- */}
         <footer className="shrink-0 w-full z-10 pb-4 sm:pb-6 pt-2 px-4 sm:px-6 bg-[#212121]">
+          {/* 👁️ Vision results panel */}
+          {visionResults && (
+            <div className="max-w-4xl mx-auto mb-3 rounded-xl bg-[#1f1f1f] border border-white/10 overflow-hidden animate-in fade-in">
+              <div className="flex items-center justify-between px-4 py-2 border-b border-white/5">
+                <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
+                  <Camera size={14} /> Vision results
+                </span>
+                <button
+                  onClick={() => setVisionResults(null)}
+                  className="p-1 text-gray-400 hover:text-white hover:bg-white/10 rounded"
+                  aria-label="Close vision results"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="p-3 space-y-2 max-h-52 overflow-y-auto">
+                {Object.entries(visionResults).map(([task, value]: [string, any]) => (
+                  <div key={task} className="text-xs leading-relaxed">
+                    <span className="text-[10px] uppercase tracking-wider text-gray-500 font-bold mr-2">
+                      {task}
+                    </span>
+                    {typeof value === "string" ? (
+                      <span className="text-gray-200 whitespace-pre-wrap break-words">{value}</span>
+                    ) : value?.error ? (
+                      <span className="text-red-400">{value.error}</span>
+                    ) : Array.isArray(value) ? (
+                      <span className="text-gray-300">
+                        {value.map((v: any, i: number) => (
+                          <span
+                            key={i}
+                            className="inline-block mr-2 mb-1 px-2 py-0.5 rounded bg-[#2a2a2a] border border-white/5"
+                          >
+                            {v.label}
+                            {typeof v.score === "number" ? ` · ${Math.round(v.score * 100)}%` : ""}
+                          </span>
+                        ))}
+                      </span>
+                    ) : value?.dimensions ? (
+                      <span className="text-gray-300 font-mono">
+                        {value.dimensions} dims · [{value.preview?.join(", ")}…]
+                      </span>
+                    ) : value?.note ? (
+                      <span className="text-gray-300">
+                        {value.note} {value.width}×{value.height}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400">{JSON.stringify(value).slice(0, 200)}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {/* 🚀 FIX: Added smooth slide-up animation. Hidden when engineRef is null! */}
           <div
             className={`max-w-4xl mx-auto relative transform transition-all duration-700 ease-out ${

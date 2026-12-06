@@ -15,10 +15,14 @@ interface PreferencesState {
   accent: Accent;
   reduceMotion: boolean;
   compact: boolean;
+  visionTasks: string[];
   setAccent: (accent: Accent) => void;
   setReduceMotion: (reduceMotion: boolean) => void;
   setCompact: (compact: boolean) => void;
+  setVisionTasks: (tasks: string[]) => void;
 }
+
+export const DEFAULT_VISION_TASKS = ["classification", "captioning", "ocr"];
 
 export const usePreferences = create<PreferencesState>()(
   persist(
@@ -26,9 +30,11 @@ export const usePreferences = create<PreferencesState>()(
       accent: "emerald",
       reduceMotion: false,
       compact: false,
+      visionTasks: DEFAULT_VISION_TASKS,
       setAccent: (accent) => set({ accent }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
       setCompact: (compact) => set({ compact }),
+      setVisionTasks: (visionTasks) => set({ visionTasks }),
     }),
     { name: "odm-preferences" },
   ),
