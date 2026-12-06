@@ -1745,7 +1745,11 @@ export default function Home() {
         </div>
       )}
 
-      <div className="flex-1 flex flex-col relative min-w-0 h-full w-full">
+      <div
+        className={`flex-1 flex flex-col relative min-w-0 h-full w-full transition-[padding] duration-300 ${
+          showInsight ? "lg:pr-[25rem]" : ""
+        }`}
+      >
         <header className="shrink-0 sticky top-0 w-full z-20 bg-[#212121] border-b border-white/5 relative">
           <div className="max-w-5xl mx-auto px-2 sm:px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2 sm:gap-3">
@@ -1948,7 +1952,7 @@ export default function Home() {
           ) : (
             <>
               {!useCloudApi && !engineRef.current && continueTarget && (
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#1f1f1f] border border-white/10">
+                <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#1f1f1f]/95 backdrop-blur border border-white/10">
                   <span className="text-xs text-gray-400">
                     No model is loaded for this chat.
                   </span>
