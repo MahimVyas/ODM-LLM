@@ -27,6 +27,7 @@ import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
 import { deleteModelAllInfoInCache, hasModelInCache } from "@mlc-ai/web-llm";
 import { notify, confirmDialog, addLog, useFeedbackStore } from "@/lib/feedback";
 import { usePreferences, ACCENT_COLORS, type Accent } from "@/lib/preferences";
+import { VISION_TASKS } from "@/lib/vision";
 import { useState, useEffect, useCallback } from "react";
 
 type TabId = "general" | "appearance" | "models" | "providers" | "data";
@@ -37,17 +38,6 @@ const TABS: { id: TabId; label: string; icon: typeof SettingsIcon; description: 
   { id: "models", label: "Models & Storage", icon: HardDrive, description: "Manage downloaded models" },
   { id: "providers", label: "AI Providers", icon: Server, description: "Cloud API connections" },
   { id: "data", label: "Data & Privacy", icon: Shield, description: "Local data and privacy" },
-];
-
-const VISION_TASKS: { id: string; label: string; hint: string }[] = [
-  { id: "classification", label: "Classification", hint: "Identify the main object" },
-  { id: "captioning", label: "Captioning", hint: "Describe the image in a sentence" },
-  { id: "ocr", label: "OCR", hint: "Extract text from the image" },
-  { id: "detection", label: "Object detection", hint: "Locate multiple objects" },
-  { id: "embeddings", label: "Embeddings", hint: "CLIP feature vector" },
-  { id: "zeroshot", label: "Zero-shot", hint: "Classify against custom labels" },
-  { id: "segmentation", label: "Segmentation", hint: "Label image regions" },
-  { id: "depth", label: "Depth", hint: "Estimate a depth map" },
 ];
 
 function formatBytes(bytes: number) {

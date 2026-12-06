@@ -52,6 +52,7 @@ import {
   confirmDialog,
 } from "@/lib/feedback";
 import { usePreferences, ACCENT_COLORS } from "@/lib/preferences";
+import { VISION_TASKS } from "@/lib/vision";
 
 const LAST_MODEL_KEY = "odm_last_model";
 
@@ -718,6 +719,7 @@ export default function Home() {
   const reduceMotion = usePreferences((s) => s.reduceMotion);
   const compact = usePreferences((s) => s.compact);
   const visionTasks = usePreferences((s) => s.visionTasks);
+  const setVisionTasks = usePreferences((s) => s.setVisionTasks);
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--accent", ACCENT_COLORS[accent]);
@@ -1644,6 +1646,44 @@ export default function Home() {
                   </p>
                 </div>
               ))}
+            </div>
+
+            {/* 👁️ Vision models */}
+            <div className="mt-4 pt-4 border-t border-white/5">
+              <div className="flex items-center gap-2 mb-2">
+                <Camera size={14} className="text-emerald-400" />
+                <span className="text-xs font-bold text-gray-300 uppercase tracking-wider">
+                  Vision models
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-500 mb-2">
+                Enable the image pipelines to run on upload. They load lazily and only when used.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {VISION_TASKS.map((task) => {
+                  const enabled = visionTasks.includes(task.id);
+                  return (
+                    <button
+                      key={task.id}
+                      onClick={() =>
+                        setVisionTasks(
+                          enabled
+                            ? visionTasks.filter((t) => t !== task.id)
+                            : [...visionTasks, task.id],
+                        )
+                      }
+                      title={task.hint}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                        enabled
+                          ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                          : "bg-[#212121] border-white/5 text-gray-400 hover:text-white hover:border-white/20"
+                      }`}
+                    >
+                      {task.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {continueTarget && (

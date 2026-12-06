@@ -17,20 +17,35 @@ type TaskName =
 
 interface TaskConfig {
   task: string;
-  model: string;
+  // Tried in order until one loads. Some seq2seq ONNX exports fail session
+  // creation, so we keep alternates and fall back gracefully.
+  models: string[];
+  // Force a precision for models whose quantized export is broken.
+  dtype?: "fp32" | "q8" | "fp16";
 }
 
 // Small, quantized-friendly models. Every task is loaded lazily and only when
 // requested, so low-end devices never pay for what they don't use.
 const MODELS: Record<TaskName, TaskConfig> = {
-  classification: { task: "image-classification", model: "Xenova/resnet-50" },
-  captioning: { task: "image-to-text", model: "Xenova/vit-gpt2-image-captioning" },
-  ocr: { task: "image-to-text", model: "Xenova/trocr-small-printed" },
-  detection: { task: "object-detection", model: "Xenova/detr-resnet-50" },
-  embeddings: { task: "image-feature-extraction", model: "Xenova/clip-vit-base-patch32" },
-  zeroshot: { task: "zero-shot-image-classification", model: "Xenova/clip-vit-base-patch32" },
-  segmentation: { task: "image-segmentation", model: "Xenova/segformer-b0-finetuned-ade-512-512" },
-  depth: { task: "depth-estimation", model: "Xenova/dpt-hybrid-midas" },
+  classification: { task: "image-classification", models: ["Xenova/resnet-50"] },
+  captioning: {
+    task: "image-to-text",
+    models: ["Xenova/vit-gpt2-image-captioning", "Xenova/blip-image-captioning-base"],
+    dtype: "fp32",
+  },
+  ocr: {
+    task: "image-to-text",
+    models: ["Xenova/trocr-small-printed", "Xenova/trocr-base-printed"],
+    dtype: "fp32",
+  },
+  detection: { task: "object-detection", models: ["Xenova/detr-resnet-50"] },
+  embeddings: { task: "image-feature-extraction", models: ["Xenova/clip-vit-base-patch32"] },
+  zeroshot: { task: "zero-shot-image-classification", models: ["Xenova/clip-vit-base-patch32"] },
+  segmentation: {
+    task: "image-segmentation",
+    models: ["Xenova/segformer-b0-finetuned-ade-512-512"],
+  },
+  depth: { task: "depth-estimation", models: ["Xenova/dpt-hybrid-midas"] },
 };
 
 const pipelines = new Map<TaskName, any>();
@@ -62,27 +77,41 @@ function getPipeline(name: TaskName): Promise<any> {
   const config = MODELS[name];
   return (async () => {
     const device = await pickDevice();
-    // Low-end optimization: 8-bit on CPU/WASM, fp16 on GPU.
-    const dtype = device === "webgpu" ? "fp16" : "q8";
-    post({ status: "loading", task: name, message: `Loading ${name}…` });
+    // Low-end optimization: 8-bit on CPU/WASM, fp16 on GPU (unless a task
+    // forces full precision because its quantized export is broken).
+    const dtype = config.dtype ?? (device === "webgpu" ? "fp16" : "q8");
 
-    const instance = await pipeline(config.task as any, config.model, {
-      dtype,
-      device,
-      progress_callback: (info: any) => {
-        if (info.status === "progress" && typeof info.progress === "number") {
-          post({
-            status: "loading",
-            task: name,
-            message: `Downloading ${name}: ${Math.round(info.progress)}%`,
-          });
-        } else if (info.status === "ready") {
-          post({ status: "loading", task: name, message: `Compiling ${name}…` });
-        }
-      },
-    });
-    pipelines.set(name, instance);
-    return instance;
+    let lastError: any = null;
+    for (const model of config.models) {
+      try {
+        post({ status: "loading", task: name, message: `Loading ${name}…` });
+        const instance = await pipeline(config.task as any, model, {
+          dtype,
+          device,
+          progress_callback: (info: any) => {
+            if (info.status === "progress" && typeof info.progress === "number") {
+              post({
+                status: "loading",
+                task: name,
+                message: `Downloading ${name}: ${Math.round(info.progress)}%`,
+              });
+            } else if (info.status === "ready") {
+              post({ status: "loading", task: name, message: `Compiling ${name}…` });
+            }
+          },
+        });
+        pipelines.set(name, instance);
+        return instance;
+      } catch (err: any) {
+        lastError = err;
+        post({
+          status: "loading",
+          task: name,
+          message: `${name} model failed, trying fallback…`,
+        });
+      }
+    }
+    throw lastError ?? new Error(`No usable model for ${name}`);
   })();
 }
 

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { DEFAULT_VISION_TASKS } from "@/lib/vision";
 
 export type Accent = "emerald" | "blue" | "violet" | "amber" | "white";
 
@@ -21,8 +22,6 @@ interface PreferencesState {
   setCompact: (compact: boolean) => void;
   setVisionTasks: (tasks: string[]) => void;
 }
-
-export const DEFAULT_VISION_TASKS = ["classification", "captioning", "ocr"];
 
 export const usePreferences = create<PreferencesState>()(
   persist(
