@@ -21,23 +21,7 @@ import {
 } from "lucide-react";
 import { db, type StudyTest, type StudyQuestion } from "@/lib/db";
 import { notify, confirmDialog, addLog } from "@/lib/feedback";
-
-const TEXT_EXTENSIONS = [
-  ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".log",
-  ".xml", ".html", ".htm", ".yaml", ".yml", ".ini", ".srt", ".py", ".js", ".ts",
-];
-
-async function readFileText(file: File): Promise<string> {
-  const ext = "." + (file.name.split(".").pop() || "").toLowerCase();
-  if (!TEXT_EXTENSIONS.includes(ext) && !file.type.startsWith("text/")) {
-    return "";
-  }
-  try {
-    return await file.text();
-  } catch {
-    return "";
-  }
-}
+import { extractTextFromFile } from "@/lib/file-parsers";
 
 function extractJson(raw: string): any {
   const start = raw.indexOf("[");
@@ -50,10 +34,12 @@ export default function StudyView({
   open,
   onClose,
   generate,
+  extractImageText,
 }: {
   open: boolean;
   onClose: () => void;
   generate: (prompt: string) => Promise<string>;
+  extractImageText?: (file: File) => Promise<string>;
 }) {
   const [activeTab, setActiveTab] = useState<"library" | "tests">("library");
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -159,7 +145,12 @@ export default function StudyView({
       let added = 0;
       let skipped = 0;
       for (const file of Array.from(list)) {
-        const text = await readFileText(file);
+        let text = "";
+        try {
+          text = await extractTextFromFile(file, { ocrImage: extractImageText });
+        } catch (err: any) {
+          addLog("warn", `Failed to parse ${file.name}`, err?.stack || String(err));
+        }
         if (!text.trim()) {
           skipped += 1;
           continue;
@@ -401,7 +392,7 @@ ${material.slice(0, 8000)}`;
                   multiple
                   onChange={handleUpload}
                   className="hidden"
-                  accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.html,.htm,.yaml,.yml,.ini,.srt,.py,.js,.ts,text/*"
+                  accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.html,.htm,.yaml,.yml,.ini,.srt,.py,.js,.ts,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.epub,.rtf,.zip,image/*,text/*"
                 />
                 <button
                   onClick={() => fileInputRef.current?.click()}
@@ -417,7 +408,7 @@ ${material.slice(0, 8000)}`;
               {(files || []).length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center text-gray-600">
                   <FileText size={28} className="mb-2" />
-                  <p className="text-xs">No documents yet. Upload text-based files.</p>
+                  <p className="text-xs">No documents yet. Upload PDFs, Word, slides, sheets, images and more.</p>
                 </div>
               ) : (
                 (files || []).map((file) => (

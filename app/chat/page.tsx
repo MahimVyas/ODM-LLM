@@ -1332,6 +1332,47 @@ export default function Home() {
     return completion?.choices?.[0]?.message?.content ?? "";
   };
 
+  // 🖼️ Extract text from an image using the local vision worker (OCR + caption)
+  const extractImageText = async (file: File): Promise<string> => {
+    try {
+      const worker = ensureVisionWorker();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      return await new Promise<string>((resolve) => {
+        const handler = (e: MessageEvent) => {
+          const d = e.data;
+          if (d.status === "complete") {
+            worker.removeEventListener("message", handler);
+            const parts: string[] = [];
+            if (typeof d.results?.ocr === "string" && d.results.ocr.trim())
+              parts.push(d.results.ocr.trim());
+            if (typeof d.results?.captioning === "string" && d.results.captioning)
+              parts.push(`Caption: ${d.results.captioning}`);
+            if (d.results?.classification?.[0]?.label)
+              parts.push(`Detected: ${d.results.classification[0].label}`);
+            resolve(parts.join("\n"));
+          } else if (d.status === "error") {
+            worker.removeEventListener("message", handler);
+            resolve("");
+          }
+        };
+        worker.addEventListener("message", handler);
+        worker.postMessage({
+          type: "analyze",
+          imageData: dataUrl,
+          tasks: ["ocr", "captioning"],
+        });
+      });
+    } catch (e: any) {
+      addLog("warn", "Image text extraction failed", e?.stack || String(e));
+      return "";
+    }
+  };
+
   // 🛑 Stop current generation (local WebLLM or Cloud API)
   const handleStopGeneration = () => {
     stoppedRef.current = true;
@@ -1582,6 +1623,7 @@ export default function Home() {
         open={showStudy}
         onClose={() => setShowStudy(false)}
         generate={generateStudyText}
+        extractImageText={extractImageText}
       />
       <OnboardingGuide />
       <ModelInsightPanel
