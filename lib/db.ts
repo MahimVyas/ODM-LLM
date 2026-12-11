@@ -25,6 +25,24 @@ export interface ApiConfig {
   createdAt: number;
 }
 
+/**
+ * ☁️ Built-in Gemini provider: uses the server-held GEMINI_API_KEY, so the
+ * key never reaches the browser. `apiKey` is intentionally empty.
+ */
+export const BUILTIN_GEMINI_ID = "api_builtin_gemini";
+
+export function builtinGeminiConfig(model: string): ApiConfig {
+  return {
+    id: BUILTIN_GEMINI_ID,
+    name: "Gemini (Built-in)",
+    provider: "google",
+    apiKey: "",
+    model,
+    isActive: false,
+    createdAt: Date.now(),
+  };
+}
+
 // 📚 Study mode
 export interface StudyFolder {
   id: string;

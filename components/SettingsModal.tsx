@@ -23,7 +23,7 @@ import {
   Zap,
   Camera,
 } from "lucide-react";
-import { db, type ApiConfig } from "@/lib/db";
+import { db, type ApiConfig, BUILTIN_GEMINI_ID } from "@/lib/db";
 import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
 import { deleteModelAllInfoInCache, hasModelInCache } from "@mlc-ai/web-llm";
 import { notify, confirmDialog, addLog, useFeedbackStore } from "@/lib/feedback";
@@ -88,6 +88,10 @@ export default function SettingsModal() {
   const [modelsLoaded, setModelsLoaded] = useState(false);
 
   const [apiConfigs, setApiConfigs] = useState<ApiConfig[]>([]);
+  const [geminiServer, setGeminiServer] = useState<{ configured: boolean; model: string | null }>({
+    configured: false,
+    model: null,
+  });
   const [isAddingApi, setIsAddingApi] = useState(false);
   const [isEditingApi, setIsEditingApi] = useState<string | null>(null);
   const [apiForm, setApiForm] = useState({
@@ -225,6 +229,24 @@ export default function SettingsModal() {
     refreshInstalledModels();
     setIsOnline(navigator.onLine);
   }, [loadApiConfigs, refreshStorage, refreshInstalledModels]);
+
+  // ☁️ Report whether the server holds a Gemini key (status only, never the key).
+  useEffect(() => {
+    if (!isSettingsOpen) return;
+    let cancelled = false;
+    fetch("/api/study")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled)
+          setGeminiServer({ configured: !!d?.configured, model: d?.model || null });
+      })
+      .catch(() => {
+        if (!cancelled) setGeminiServer({ configured: false, model: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSettingsOpen]);
 
   useEffect(() => {
     if (isSettingsOpen) {
@@ -364,8 +386,17 @@ export default function SettingsModal() {
   // ---------------- AI Providers ----------------
   const handleAddApiConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!apiForm.name || !apiForm.apiKey || !apiForm.model) {
+    if (!apiForm.name || !apiForm.model) {
+      notify("Please fill in name and model.", "warn");
+      return;
+    }
+    // Google configs may omit the key: the server then uses GEMINI_API_KEY.
+    if (!apiForm.apiKey && apiForm.provider !== "google") {
       notify("Please fill in name, API key, and model.", "warn");
+      return;
+    }
+    if (!apiForm.apiKey && apiForm.provider === "google" && !geminiServer.configured) {
+      notify("No key entered and the server has no GEMINI_API_KEY set.", "warn");
       return;
     }
     try {
@@ -509,7 +540,7 @@ export default function SettingsModal() {
           value={apiForm.apiKey}
           onChange={(e) => setApiForm({ ...apiForm, apiKey: e.target.value })}
           className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all placeholder-gray-600"
-          placeholder="sk-..."
+          placeholder={apiForm.provider === "google" ? "Optional — uses the server key when empty" : "sk-..."}
         />
       </div>
       <div className="space-y-2">
@@ -962,6 +993,51 @@ export default function SettingsModal() {
             {/* ---------------- AI PROVIDERS ---------------- */}
             {activeTab === "providers" && (
               <div className="space-y-4">
+                <div
+                  className={`p-4 rounded-xl border flex items-start gap-3 ${
+                    geminiServer.configured
+                      ? "bg-sky-500/5 border-sky-500/20"
+                      : "bg-[#1f1f1f] border-white/5"
+                  }`}
+                >
+                  <Sparkles
+                    size={18}
+                    className={geminiServer.configured ? "text-sky-400 mt-0.5" : "text-gray-600 mt-0.5"}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-gray-200">
+                      Gemini (Built-in)
+                      {geminiServer.configured && geminiServer.model ? (
+                        <span className="ml-2 font-normal text-gray-500">{geminiServer.model}</span>
+                      ) : null}
+                    </p>
+                    <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">
+                      {geminiServer.configured ? (
+                        <>
+                          Server key detected. The Study tab and cloud chat use Gemini through this
+                          server — the API key stays in <code className="text-gray-400">.env.local</code>{" "}
+                          and is never sent to your browser.
+                        </>
+                      ) : (
+                        <>
+                          Add <code className="text-gray-400">GEMINI_API_KEY</code> to{" "}
+                          <code className="text-gray-400">.env.local</code> on the server to enable the
+                          Study tab and Gemini cloud chat. See <code className="text-gray-400">.env.example</code>.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-tight ${
+                      geminiServer.configured
+                        ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
+                        : "bg-white/5 border border-white/10 text-gray-500"
+                    }`}
+                  >
+                    {geminiServer.configured ? "Ready" : "Not set"}
+                  </span>
+                </div>
+
                 <p className="text-xs text-gray-500">
                   Connect cloud AI providers (OpenAI, Anthropic, Groq, etc.). API keys are stored locally in
                   your browser.
@@ -992,6 +1068,11 @@ export default function SettingsModal() {
                               {config.provider} • {config.model}
                             </span>
                           </div>
+                          {config.id === BUILTIN_GEMINI_ID && (
+                            <span className="px-2.5 py-0.5 bg-sky-500/10 border border-sky-500/20 text-sky-400 rounded text-[10px] font-bold uppercase tracking-tight shrink-0">
+                              Server key
+                            </span>
+                          )}
                           {config.isActive && (
                             <span className="px-2.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded text-[10px] font-bold uppercase tracking-tight shrink-0">
                               Active
@@ -999,13 +1080,15 @@ export default function SettingsModal() {
                           )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => handleStartEdit(config)}
-                            className="p-1.5 text-gray-400 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-all"
-                            title="Edit"
-                          >
-                            <Edit size={14} />
-                          </button>
+                          {config.id !== BUILTIN_GEMINI_ID && (
+                            <button
+                              onClick={() => handleStartEdit(config)}
+                              className="p-1.5 text-gray-400 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-all"
+                              title="Edit"
+                            >
+                              <Edit size={14} />
+                            </button>
+                          )}
                           <button
                             onClick={() => handleSetActiveApi(config.id)}
                             className={`p-1.5 rounded-lg transition-all ${
@@ -1021,7 +1104,7 @@ export default function SettingsModal() {
                             onClick={() => handleDeleteApiConfig(config.id)}
                             disabled={isDeleting}
                             className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all disabled:opacity-50"
-                            title="Delete"
+                            title={config.id === BUILTIN_GEMINI_ID ? "Hide (reappears while the server key is set)" : "Delete"}
                           >
                             <Trash2 size={14} />
                           </button>

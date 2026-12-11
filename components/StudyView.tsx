@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   BookOpen,
@@ -51,7 +51,25 @@ export default function StudyView({
   const [activeTest, setActiveTest] = useState<StudyTest | null>(null);
   const [answers, setAnswers] = useState<number[]>([]);
   const [reviewTest, setReviewTest] = useState<StudyTest | null>(null);
+  const [geminiModel, setGeminiModel] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // ☁️ Ask the server which engine powers Study (status only, no key).
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch("/api/study")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled) setGeminiModel(d?.configured ? d.model || "Gemini" : null);
+      })
+      .catch(() => {
+        if (!cancelled) setGeminiModel(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const folders = useLiveQuery(
     () => db.studyFolders.orderBy("updatedAt").reverse().toArray(),
@@ -609,8 +627,17 @@ ${material.slice(0, 8000)}`;
           </div>
           <div>
             <h2 className="text-lg font-bold text-white tracking-tight">Study</h2>
-            <p className="text-[11px] text-gray-500">Learn from your documents and test yourself</p>
+            <p className="text-[11px] text-gray-500">
+              {geminiModel
+                ? `Powered by ${geminiModel} · key stays on the server`
+                : "Learn from your documents and test yourself"}
+            </p>
           </div>
+          {geminiModel && (
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-sky-500/10 border border-sky-500/20 text-sky-400 rounded-lg text-[10px] font-bold uppercase tracking-tight">
+              ☁️ Gemini
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <div className="flex bg-[#212121] rounded-lg p-1">

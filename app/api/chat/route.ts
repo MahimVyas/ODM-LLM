@@ -1,10 +1,17 @@
 import { NextResponse } from "next/server";
+import {
+  getGeminiApiKey,
+  getGeminiModel,
+  isGeminiConfigured,
+  geminiSseToOpenAI,
+} from "@/lib/gemini-server";
 
 type ProviderType = "openai" | "anthropic" | "google" | "groq" | "custom";
 
 interface ChatRequest {
   provider: ProviderType;
-  apiKey: string;
+  /** Optional for Google: when empty the server uses GEMINI_API_KEY. */
+  apiKey?: string;
   model: string;
   baseUrl?: string;
   messages: Array<{ role: string; content: string }>;
@@ -131,10 +138,15 @@ function buildGoogleRequest(
   const modelName = model.startsWith("gemini") || model.startsWith("models/")
     ? model
     : `gemini-${model}`;
-  const url = `${base}/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+  // Streaming uses the SSE endpoint; non-streaming uses generateContent.
+  // The key travels in a header — never in the URL — so it cannot leak
+  // into request logs, proxies or browser history.
+  const action = stream ? "streamGenerateContent?alt=sse" : "generateContent";
+  const url = `${base}/v1beta/models/${modelName}:${action}`;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "x-goog-api-key": apiKey,
   };
 
   // Google uses "user" and "model" roles
@@ -151,10 +163,6 @@ function buildGoogleRequest(
 
   if (temperature !== undefined) {
     body.generationConfig.temperature = temperature;
-  }
-
-  if (stream) {
-    body.generationConfig.candidateCount = 1;
   }
 
   return { url, headers, body };
@@ -193,9 +201,36 @@ function buildRequest(
 export async function POST(req: Request) {
   try {
     const body: ChatRequest = await req.json();
-    const { provider, apiKey, model, baseUrl, messages, temperature, stream } = body;
+    const { provider, baseUrl, messages, temperature, stream } = body;
+    let { apiKey, model } = body;
 
-    if (!provider || !apiKey || !model || !messages?.length) {
+    if (!provider || !messages?.length) {
+      return NextResponse.json(
+        { error: "provider and messages are required" },
+        { status: 400 },
+      );
+    }
+
+    // ☁️ Built-in Gemini: the client sends an empty key on purpose, and the
+    // server fills in GEMINI_API_KEY from .env.local. The secret never
+    // reaches the browser.
+    if (provider === "google") {
+      if (!apiKey?.trim()) {
+        if (!isGeminiConfigured()) {
+          return NextResponse.json(
+            {
+              error:
+                "No API key supplied and GEMINI_API_KEY is not set on the server.",
+            },
+            { status: 401 },
+          );
+        }
+        apiKey = getGeminiApiKey();
+      }
+      if (!model?.trim()) model = getGeminiModel();
+    }
+
+    if (!apiKey?.trim() || !model?.trim()) {
       return NextResponse.json(
         { error: "provider, apiKey, model and messages are required" },
         { status: 400 },
@@ -230,7 +265,13 @@ export async function POST(req: Request) {
     // If the upstream response is a stream, pipe it back
     const contentType = upstreamResponse.headers.get("content-type") || "";
     if (stream && contentType.includes("text/event-stream")) {
-      return new NextResponse(upstreamResponse.body, {
+      // Gemini's SSE events are reshaped into OpenAI-style deltas so the
+      // client can parse every provider with one code path.
+      const out =
+        provider === "google" && upstreamResponse.body
+          ? geminiSseToOpenAI(upstreamResponse.body)
+          : upstreamResponse.body;
+      return new NextResponse(out, {
         status: 200,
         headers: {
           "Content-Type": "text/event-stream",

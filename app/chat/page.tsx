@@ -36,7 +36,7 @@ import {
   hasModelInCache,
 } from "@mlc-ai/web-llm";
 import ReactMarkdown from "react-markdown";
-import { db, type ApiConfig } from "@/lib/db";
+import { db, type ApiConfig, BUILTIN_GEMINI_ID, builtinGeminiConfig } from "@/lib/db";
 import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
 import { useLiveQuery } from "dexie-react-hooks";
 import Sidebar from "@/components/Sidebar";
@@ -582,10 +582,39 @@ export default function Home() {
   useEffect(() => {
     const loadApiConfigs = async () => {
       try {
-        const configs = await db.apiConfigs.orderBy("createdAt").reverse().toArray();
+        let configs = await db.apiConfigs.orderBy("createdAt").reverse().toArray();
+
+        // ☁️ Register the built-in Gemini provider when the server has a key.
+        // It stores no secret in the browser — the server injects the key.
+        let geminiAvailable = false;
+        try {
+          const status = await fetch("/api/study").then((r) => r.json());
+          geminiAvailable = !!status?.configured;
+        } catch {
+          geminiAvailable = false;
+        }
+
+        if (geminiAvailable && !configs.some((c) => c.id === BUILTIN_GEMINI_ID)) {
+          const builtin = builtinGeminiConfig("gemini-3.8-flash");
+          await db.apiConfigs.add(builtin);
+          configs = [builtin, ...configs];
+        }
+
         setApiConfigs(configs);
-        const active = configs.find((c) => c.isActive);
-        if (active) setActiveApiConfig(active);
+
+        // ☁️ Gemini is the default cloud option: activate it when nothing
+        // else is active yet.
+        const active =
+          configs.find((c) => c.isActive) ||
+          (geminiAvailable ? configs.find((c) => c.id === BUILTIN_GEMINI_ID) : undefined);
+        if (active) {
+          if (!active.isActive) {
+            await db.apiConfigs.update(active.id, { isActive: true });
+            setActiveApiConfig({ ...active, isActive: true });
+          } else {
+            setActiveApiConfig(active);
+          }
+        }
       } catch (e: any) {
         addLog("error", "Failed to load API configs", e?.stack || String(e));
       }
@@ -1270,8 +1299,29 @@ export default function Home() {
     }
   };
 
-  // 🎓 Generate text for the Study mode (local engine or cloud provider)
+  // 🎓 Generate text for the Study mode.
+  // Priority: server-side Gemini (Study tab) → active cloud provider → local engine.
   const generateStudyText = async (prompt: string): Promise<string> => {
+    // 1️⃣ Built-in Gemini on the server (key never leaves the server).
+    try {
+      const res = await fetch("/api/study", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, temperature: 0.4 }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.text) return data.text as string;
+      } else if (res.status !== 503) {
+        const err = await res.json().catch(() => ({}));
+        addLog("warn", "Study Gemini request failed", err?.error || `HTTP ${res.status}`);
+      }
+      // 503 = Gemini not configured on the server → fall through.
+    } catch (e: any) {
+      addLog("warn", "Study Gemini unreachable", e?.stack || String(e));
+    }
+
+    // 2️⃣ Active cloud provider.
     if (useCloudApi && activeApiConfig) {
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -1332,16 +1382,49 @@ export default function Home() {
     return completion?.choices?.[0]?.message?.content ?? "";
   };
 
-  // 🖼️ Extract text from an image using the local vision worker (OCR + caption)
+  // 🖼️ Extract text from an image: Gemini vision on the server first,
+  // then the local vision worker (OCR + caption) as a fallback.
   const extractImageText = async (file: File): Promise<string> => {
-    try {
-      const worker = ensureVisionWorker();
-      const dataUrl = await new Promise<string>((resolve, reject) => {
+    const readDataUrl = () =>
+      new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(file);
       });
+
+    // 1️⃣ Gemini vision (multimodal OCR + description) via the server route.
+    try {
+      const dataUrl = await readDataUrl();
+      const comma = dataUrl.indexOf(",");
+      const meta = dataUrl.slice(5, comma); // "image/png;base64"
+      const res = await fetch("/api/study", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt:
+            "Extract ALL visible text from this image exactly as written (OCR). " +
+            "Then add one line starting with 'Description:' summarising what the image shows. " +
+            "If there is no text, only give the description.",
+          image: { data: dataUrl.slice(comma + 1), mimeType: meta.split(";")[0] || "image/png" },
+          temperature: 0,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.text?.trim()) return data.text.trim();
+      } else if (res.status !== 503) {
+        const err = await res.json().catch(() => ({}));
+        addLog("warn", "Gemini image extraction failed", err?.error || `HTTP ${res.status}`);
+      }
+    } catch (e: any) {
+      addLog("warn", "Gemini image extraction failed", e?.stack || String(e));
+    }
+
+    // 2️⃣ Local vision worker fallback.
+    try {
+      const worker = ensureVisionWorker();
+      const dataUrl = await readDataUrl();
       return await new Promise<string>((resolve) => {
         const handler = (e: MessageEvent) => {
           const d = e.data;

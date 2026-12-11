@@ -139,13 +139,33 @@ npm install
 
 ### Environment variables
 
-Create `.env.local` in the project root:
+Copy the example file and fill in your secrets:
+
+```bash
+cp .env.example .env.local
+```
 
 ```env
+# 🔐 Server-side only — .env.local is gitignored and never committed.
+# These are read by route handlers on the server and are NOT bundled into
+# the browser JavaScript (no NEXT_PUBLIC_ prefix).
+
+# Google Gemini key: powers the Study tab and the built-in Gemini cloud
+# provider. Get one at https://aistudio.google.com/apikey
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3.8-flash
+
+# Optional: sign-in
 GOOGLE_CLIENT_ID=your_google_client_id
 GOOGLE_CLIENT_SECRET=your_google_client_secret
 NEXTAUTH_SECRET=your_nextauth_secret
 ```
+
+> **Security:** keep `GEMINI_API_KEY` out of the client. The Study tab calls
+> `POST /api/study`, and cloud chat with the built-in Gemini config calls
+> `POST /api/chat` — both inject the key on the server. Never prefix a secret
+> with `NEXT_PUBLIC_`, and never paste a key into Settings → AI Providers that
+> you would not want stored in your browser's IndexedDB.
 
 ### Run
 
@@ -234,6 +254,13 @@ ODM-LLM/
 - Chat history, API keys and downloaded models are stored locally in IndexedDB.
 - Local inference runs entirely on your device; nothing is sent anywhere.
 - Cloud mode sends prompts only to the provider you configure.
+- **Server-held secrets never reach the browser.** `GEMINI_API_KEY` lives in
+  `.env.local` (gitignored) and is only read by route handlers
+  (`/api/study`, `/api/chat`), which send it to Google in the `x-goog-api-key`
+  header — never in a URL, so it cannot leak into request logs or history.
+  The built-in Gemini config stores **no** key in the browser; Settings only
+  shows a Ready/Not-set status fetched from the server.
+- Never commit `.env.local`. Only `.env.example` (placeholders) is tracked.
 - Running untrusted code or prompts is always a risk — only use models and providers you trust.
 
 ---
