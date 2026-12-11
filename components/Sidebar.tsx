@@ -24,6 +24,7 @@ import {
   Terminal,
   ChevronLeft,
   ChevronRight,
+  GraduationCap,
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -48,6 +49,7 @@ const Sidebar = memo(function Sidebar({
   showInsight,
   onOpenLogs,
   logCount,
+  onOpenStudy,
 }: {
   currentChatId: string | null;
   onSelectChat: (id: string | null) => void;
@@ -63,6 +65,7 @@ const Sidebar = memo(function Sidebar({
   showInsight: boolean;
   onOpenLogs: () => void;
   logCount: number;
+  onOpenStudy: () => void;
 }) {
   const { data: session } = useSession();
   const toggleSettings = useUIStore((state: any) => state.toggleSettings);
@@ -223,6 +226,15 @@ const Sidebar = memo(function Sidebar({
                 {logCount > 99 ? "99+" : logCount}
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => onOpenStudy()}
+            className="p-2.5 rounded-xl bg-[#212121] border border-white/5 text-gray-300 hover:text-white hover:bg-[#2F2F2F] transition-colors"
+            title="Study"
+            aria-label="Study"
+          >
+            <GraduationCap size={18} className="text-emerald-400" />
           </button>
 
           <div className="flex-1" />
@@ -391,6 +403,19 @@ const Sidebar = memo(function Sidebar({
               {logCount}
             </span>
           )}
+        </button>
+
+        <button
+          onClick={() => {
+            onOpenStudy();
+            setIsFeedbackOpen(false);
+          }}
+          className="flex items-center justify-between w-full p-3 rounded-xl bg-[#212121] border border-white/5 text-gray-300 hover:text-white hover:bg-[#2F2F2F] transition-colors mb-3"
+        >
+          <span className="flex items-center gap-2">
+            <GraduationCap size={18} className="text-emerald-400" />
+            <span className="text-sm font-medium">Study</span>
+          </span>
         </button>
 
         {/* Chat List */}

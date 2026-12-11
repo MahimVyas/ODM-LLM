@@ -41,6 +41,7 @@ import { AVAILABLE_MODELS, ENGINE_APP_CONFIG } from "@/lib/models";
 import { useLiveQuery } from "dexie-react-hooks";
 import Sidebar from "@/components/Sidebar";
 import SettingsModal from "@/components/SettingsModal";
+import StudyView from "@/components/StudyView";
 import OnboardingGuide from "@/components/OnboardingGuide";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
@@ -654,6 +655,7 @@ export default function Home() {
   const [visionResults, setVisionResults] = useState<Record<string, any> | null>(null);
   const [streamingContent, setStreamingContent] = useState("");
   const [showInsight, setShowInsight] = useState(false);
+  const [showStudy, setShowStudy] = useState(false);
 
   // 📣 Global feedback (toasts, confirm dialogs, logs) lives in a shared store
   const showNotice = useCallback((message: string, isError?: boolean) => {
@@ -1268,6 +1270,68 @@ export default function Home() {
     }
   };
 
+  // 🎓 Generate text for the Study mode (local engine or cloud provider)
+  const generateStudyText = async (prompt: string): Promise<string> => {
+    if (useCloudApi && activeApiConfig) {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: activeApiConfig.provider as any,
+          apiKey: activeApiConfig.apiKey,
+          model: activeApiConfig.model,
+          baseUrl: activeApiConfig.baseUrl,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.4,
+          stream: true,
+        }),
+      });
+      if (!response.ok || !response.body) {
+        const errorText = await response.text().catch(() => "");
+        throw new Error(errorText || `Provider error: ${response.status}`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let full = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data: ")) continue;
+          const data = trimmed.slice(6);
+          if (data === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(data);
+            const delta =
+              parsed.choices?.[0]?.delta?.content ||
+              parsed.delta?.text ||
+              parsed.candidates?.[0]?.content?.parts?.[0]?.text ||
+              "";
+            full += delta;
+          } catch {
+            /* ignore partial lines */
+          }
+        }
+      }
+      return full;
+    }
+
+    if (!engineRef.current) {
+      throw new Error("Load a local model first, or configure Cloud API mode.");
+    }
+    const completion = await engineRef.current.chat.completions.create({
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.4,
+      stream: false,
+    });
+    return completion?.choices?.[0]?.message?.content ?? "";
+  };
+
   // 🛑 Stop current generation (local WebLLM or Cloud API)
   const handleStopGeneration = () => {
     stoppedRef.current = true;
@@ -1508,11 +1572,17 @@ export default function Home() {
           showInsight={showInsight}
           onOpenLogs={() => openLogs()}
           logCount={logCount}
+          onOpenStudy={() => setShowStudy(true)}
         />
       </div>
 
       <SettingsModal />
       <FeedbackOverlay />
+      <StudyView
+        open={showStudy}
+        onClose={() => setShowStudy(false)}
+        generate={generateStudyText}
+      />
       <OnboardingGuide />
       <ModelInsightPanel
         showInsight={showInsight}

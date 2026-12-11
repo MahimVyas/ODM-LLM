@@ -25,16 +25,67 @@ export interface ApiConfig {
   createdAt: number;
 }
 
+// 📚 Study mode
+export interface StudyFolder {
+  id: string;
+  name: string;
+  subject: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StudyFile {
+  id: string;
+  folderId: string;
+  name: string;
+  type: string;
+  size: number;
+  text: string; // extracted plain text used as study material
+  createdAt: number;
+}
+
+export interface StudyQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  answerIndex: number;
+  explanation?: string;
+}
+
+export interface StudyTest {
+  id: string;
+  folderId: string;
+  title: string;
+  questions: StudyQuestion[];
+  answers?: number[];
+  score?: number;
+  total: number;
+  createdAt: number;
+  completedAt?: number;
+}
+
 const db = new Dexie('EdgeVisionDatabase') as Dexie & {
   chats: EntityTable<ChatSession, 'id'>;
   messages: EntityTable<Message, 'id'>;
   apiConfigs: EntityTable<ApiConfig, 'id'>;
+  studyFolders: EntityTable<StudyFolder, 'id'>;
+  studyFiles: EntityTable<StudyFile, 'id'>;
+  studyTests: EntityTable<StudyTest, 'id'>;
 };
 
 db.version(1).stores({
   chats: 'id, updatedAt',
   messages: '++id, chatId',
   apiConfigs: 'id, isActive, createdAt',
+});
+
+db.version(2).stores({
+  chats: 'id, updatedAt',
+  messages: '++id, chatId',
+  apiConfigs: 'id, isActive, createdAt',
+  studyFolders: 'id, updatedAt',
+  studyFiles: 'id, folderId, createdAt',
+  studyTests: 'id, folderId, createdAt',
 });
 
 export { db };
