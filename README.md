@@ -167,6 +167,20 @@ NEXTAUTH_SECRET=your_nextauth_secret
 > with `NEXT_PUBLIC_`, and never paste a key into Settings → AI Providers that
 > you would not want stored in your browser's IndexedDB.
 
+#### Deploying to Vercel
+
+`.env.local` is gitignored, so **Vercel does not receive it automatically** —
+without the key, `/api/study` returns 503 and the Study tab shows a
+"⚠️ No server key" warning. To enable cloud Study:
+
+1. Vercel → your project → **Settings → Environment Variables**
+2. Add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL=gemini-3.8-flash`),
+   plus `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `NEXTAUTH_SECRET` if you
+   use sign-in
+3. **Redeploy**
+
+Variables must be server-side only — never add a `NEXT_PUBLIC_` prefix.
+
 ### Run
 
 ```bash

@@ -1401,6 +1401,13 @@ export default function Home() {
     }
 
     if (!engineRef.current) {
+      if (notConfigured) {
+        throw new Error(
+          "Gemini is not configured on the server. Add GEMINI_API_KEY to your environment " +
+            "(Vercel: Project Settings → Environment Variables, then redeploy; locally: .env.local) " +
+            "— or load a local model / enable Cloud API mode.",
+        );
+      }
       throw new Error("Load a local model first, or configure Cloud API mode.");
     }
     const completion = await engineRef.current.chat.completions.create({

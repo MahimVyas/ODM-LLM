@@ -43,7 +43,7 @@ function friendlyError(err: any): string {
   if (/429|rate limit|quota/i.test(msg))
     return "AI rate limit reached — the free-tier quota is used up. Wait a few minutes for it to reset, or check your plan in Google AI Studio.";
   if (/401|403|API key|not configured/i.test(msg))
-    return "Gemini is not configured. Add GEMINI_API_KEY to .env.local on the server.";
+    return "Gemini is not configured on the server. Add GEMINI_API_KEY (Vercel: Project Settings → Environment Variables, then redeploy; locally: .env.local).";
   if (/network|fetch|ECONN/i.test(msg)) return "Network error — check your connection and retry.";
   return msg.length > 160 ? `${msg.slice(0, 160)}…` : msg;
 }
@@ -81,6 +81,7 @@ export default function StudyView({
   const [answers, setAnswers] = useState<number[]>([]);
   const [reviewTest, setReviewTest] = useState<StudyTest | null>(null);
   const [geminiModel, setGeminiModel] = useState<string | null>(null);
+  const [serverConfigured, setServerConfigured] = useState<boolean | null>(null);
   // 💬 Chat in the Folder
   const [chatScope, setChatScope] = useState<"folder" | "library">("folder");
   const [chatInput, setChatInput] = useState("");
@@ -100,10 +101,14 @@ export default function StudyView({
     fetch("/api/study")
       .then((r) => r.json())
       .then((d) => {
-        if (!cancelled) setGeminiModel(d?.configured ? d.model || "Gemini" : null);
+        if (cancelled) return;
+        setServerConfigured(!!d?.configured);
+        setGeminiModel(d?.configured ? d.model || "Gemini" : null);
       })
       .catch(() => {
-        if (!cancelled) setGeminiModel(null);
+        if (cancelled) return;
+        setServerConfigured(null);
+        setGeminiModel(null);
       });
     return () => {
       cancelled = true;
@@ -994,9 +999,19 @@ ${material.slice(0, 8000)}`;
             <p className="text-[11px] text-gray-500">
               {geminiModel
                 ? `Powered by ${geminiModel} · key stays on the server`
-                : "Learn from your documents and test yourself"}
+                : serverConfigured === false
+                  ? "Cloud Study needs GEMINI_API_KEY on the server — using local/cloud fallback"
+                  : "Learn from your documents and test yourself"}
             </p>
           </div>
+          {serverConfigured === false && (
+            <span
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-lg text-[10px] font-bold uppercase tracking-tight"
+              title="Add GEMINI_API_KEY in your server environment (Vercel: Project Settings → Environment Variables) and redeploy"
+            >
+              ⚠️ No server key
+            </span>
+          )}
           {geminiModel && (
             <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-sky-500/10 border border-sky-500/20 text-sky-400 rounded-lg text-[10px] font-bold uppercase tracking-tight">
               ☁️ Gemini

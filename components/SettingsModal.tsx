@@ -1033,8 +1033,9 @@ export default function SettingsModal() {
                       ) : (
                         <>
                           Add <code className="text-gray-400">GEMINI_API_KEY</code> to{" "}
-                          <code className="text-gray-400">.env.local</code> on the server to enable the
-                          Study tab and Gemini cloud chat. See <code className="text-gray-400">.env.example</code>.
+                          <code className="text-gray-400">.env.local</code> (or Vercel → Settings →
+                          Environment Variables, then redeploy) to enable the Study tab and Gemini
+                          cloud chat. See <code className="text-gray-400">.env.example</code>.
                         </>
                       )}
                     </p>

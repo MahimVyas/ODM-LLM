@@ -38,7 +38,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            "Gemini is not configured. Add GEMINI_API_KEY to .env.local on the server.",
+            "Gemini is not configured. Add GEMINI_API_KEY to .env.local (or Vercel: Project Settings → Environment Variables, then redeploy).",
         },
         { status: 503 },
       );
