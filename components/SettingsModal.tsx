@@ -509,8 +509,10 @@ export default function SettingsModal() {
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
-          <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Name</label>
+          <label htmlFor="api-form-name" className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Name</label>
           <input
+            id="api-form-name"
+            name="api-name"
             type="text"
             value={apiForm.name}
             onChange={(e) => setApiForm({ ...apiForm, name: e.target.value })}
@@ -519,8 +521,10 @@ export default function SettingsModal() {
           />
         </div>
         <div className="space-y-2">
-          <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Provider</label>
+          <label htmlFor="api-form-provider" className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Provider</label>
           <select
+            id="api-form-provider"
+            name="api-provider"
             value={apiForm.provider}
             onChange={(e) => setApiForm({ ...apiForm, provider: e.target.value })}
             className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500 transition-all"
@@ -534,8 +538,10 @@ export default function SettingsModal() {
         </div>
       </div>
       <div className="space-y-2">
-        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">API Key</label>
+        <label htmlFor="api-form-key" className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">API Key</label>
         <input
+          id="api-form-key"
+          name="api-key"
           type="password"
           value={apiForm.apiKey}
           onChange={(e) => setApiForm({ ...apiForm, apiKey: e.target.value })}
@@ -544,8 +550,10 @@ export default function SettingsModal() {
         />
       </div>
       <div className="space-y-2">
-        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Model</label>
+        <label htmlFor="api-form-model" className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Model</label>
         <input
+          id="api-form-model"
+          name="api-model"
           type="text"
           value={apiForm.model}
           onChange={(e) => setApiForm({ ...apiForm, model: e.target.value })}
@@ -554,8 +562,10 @@ export default function SettingsModal() {
         />
       </div>
       <div className="space-y-2">
-        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Base URL (optional)</label>
+        <label htmlFor="api-form-base-url" className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Base URL (optional)</label>
         <input
+          id="api-form-base-url"
+          name="api-base-url"
           type="text"
           value={apiForm.baseUrl}
           onChange={(e) => setApiForm({ ...apiForm, baseUrl: e.target.value })}
@@ -565,12 +575,14 @@ export default function SettingsModal() {
       </div>
       <div className="flex items-center gap-2.5 pt-1">
         <input
+          id="api-form-active"
+          name="api-active"
           type="checkbox"
           checked={apiForm.isActive}
           onChange={(e) => setApiForm({ ...apiForm, isActive: e.target.checked })}
           className="rounded bg-[#0a0a0a] border-white/5 text-emerald-500 focus:ring-emerald-500 h-4 w-4"
         />
-        <label className="text-xs font-medium text-gray-300 cursor-pointer">Set as active API</label>
+        <label htmlFor="api-form-active" className="text-xs font-medium text-gray-300 cursor-pointer">Set as active API</label>
       </div>
     </>
   );

@@ -71,10 +71,13 @@ export async function POST(req: Request) {
   } catch (error: any) {
     const message = error?.message || "Study generation failed";
     // Never leak the API key or full upstream payloads.
-    const status = /Gemini error 4\d\d/.test(message)
-      ? 502
-      : /Gemini error 429/.test(message)
-        ? 429
+    // 503 is reserved for "Gemini not configured on this server" (see above);
+    // upstream failures map to 429/502 so clients can retry instead of
+    // mistaking them for a missing server key.
+    const status = /Gemini error 429/.test(message)
+      ? 429
+      : /Gemini error [45]\d\d/.test(message)
+        ? 502
         : 500;
     return NextResponse.json({ error: message.slice(0, 500) }, { status });
   }

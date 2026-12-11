@@ -168,6 +168,44 @@ function buildGoogleRequest(
   return { url, headers, body };
 }
 
+/**
+ * Retry transient upstream failures (429/5xx — e.g. Google's "high demand"
+ * 503) up to 3 attempts with exponential backoff before giving up.
+ */
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  attempts = 3,
+): Promise<Response> {
+  let lastResponse: Response | null = null;
+  for (let i = 1; i <= attempts; i++) {
+    let response: Response;
+    try {
+      response = await fetch(url, init);
+    } catch (e) {
+      if (i === attempts) throw e;
+      await new Promise((r) => setTimeout(r, 700 * 2 ** (i - 1)));
+      continue;
+    }
+    const retryable =
+      response.status === 429 ||
+      response.status === 500 ||
+      response.status === 502 ||
+      response.status === 503 ||
+      response.status === 504;
+    if (response.ok || !retryable || i === attempts) return response;
+    lastResponse = response;
+    await response.body?.cancel().catch(() => {});
+    // Rate limits need a longer pause to ride out the quota window.
+    const waitMs =
+      response.status === 429
+        ? 8000 + Math.random() * 4000
+        : 700 * 2 ** (i - 1) + Math.random() * 300;
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  return lastResponse!;
+}
+
 function buildRequest(
   provider: ProviderType,
   apiKey: string,
@@ -247,7 +285,7 @@ export async function POST(req: Request) {
       baseUrl,
     );
 
-    const upstreamResponse = await fetch(url, {
+    const upstreamResponse = await fetchWithRetry(url, {
       method: "POST",
       headers,
       body: JSON.stringify(requestBody),
@@ -255,7 +293,7 @@ export async function POST(req: Request) {
 
     if (!upstreamResponse.ok) {
       const errorText = await upstreamResponse.text();
-      console.error(`Upstream provider error (${upstreamResponse.status}):`, errorText);
+      console.error(`Upstream provider error (${upstreamResponse.status}):`, errorText.slice(0, 300));
       return NextResponse.json(
         { error: `Provider error: ${upstreamResponse.status}` },
         { status: upstreamResponse.status },

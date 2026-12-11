@@ -40,7 +40,8 @@ function friendlyError(err: any): string {
   const msg = String(err?.message || err || "Unknown error");
   if (/503|high demand|overloaded/i.test(msg))
     return "The AI is under high demand right now — please try again in a few seconds.";
-  if (/429|rate limit/i.test(msg)) return "Too many requests — wait a moment and try again.";
+  if (/429|rate limit|quota/i.test(msg))
+    return "AI rate limit reached — the free-tier quota is used up. Wait a few minutes for it to reset, or check your plan in Google AI Studio.";
   if (/401|403|API key|not configured/i.test(msg))
     return "Gemini is not configured. Add GEMINI_API_KEY to .env.local on the server.";
   if (/network|fetch|ECONN/i.test(msg)) return "Network error — check your connection and retry.";
@@ -513,15 +514,21 @@ ${material.slice(0, 8000)}`;
             <form onSubmit={handleCreateFolder} className="mt-3 space-y-2">
               <input
                 autoFocus
+                id="study-folder-name"
+                name="study-folder-name"
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 placeholder="Folder name"
+                aria-label="Folder name"
                 className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50"
               />
               <input
+                id="study-folder-subject"
+                name="study-folder-subject"
                 value={newFolderSubject}
                 onChange={(e) => setNewFolderSubject(e.target.value)}
                 placeholder="Subject / topic (optional)"
+                aria-label="Subject or topic"
                 className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:border-emerald-500/50"
               />
               <div className="flex gap-2">
@@ -605,10 +612,13 @@ ${material.slice(0, 8000)}`;
               <div className="flex gap-2 shrink-0">
                 <input
                   ref={fileInputRef}
+                  id="study-file-upload"
+                  name="study-file-upload"
                   type="file"
                   multiple
                   onChange={handleUpload}
                   className="hidden"
+                  aria-label="Upload study documents"
                   accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.html,.htm,.yaml,.yml,.ini,.srt,.py,.js,.ts,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.epub,.rtf,.zip,image/*,text/*"
                 />
                 <button
@@ -782,6 +792,8 @@ ${material.slice(0, 8000)}`;
           className="flex gap-2"
         >
           <input
+            id="study-chat-input"
+            name="study-chat-input"
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
             placeholder={
@@ -789,6 +801,7 @@ ${material.slice(0, 8000)}`;
                 ? `Ask anything about ${chatScope === "folder" ? selectedFolder?.name || "this folder" : "your library"}…`
                 : "Upload documents first, then ask anything…"
             }
+            aria-label="Study chat message"
             disabled={isChatting}
             className="flex-1 bg-[#0a0a0a] border border-white/10 rounded-xl px-4 py-3 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-emerald-500/50 disabled:opacity-50"
           />
@@ -1061,9 +1074,12 @@ ${material.slice(0, 8000)}`;
 
             <div className="p-4 border-b border-white/10 flex gap-2 shrink-0">
               <input
+                id="study-vis-topic"
+                name="study-vis-topic"
                 value={visTopic}
                 onChange={(e) => setVisTopic(e.target.value)}
                 placeholder="Optional: a specific topic or sub-topic (leave empty for the whole subject)"
+                aria-label="Topic to visualise"
                 className="flex-1 bg-[#0a0a0a] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-sky-500/50"
               />
               <button

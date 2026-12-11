@@ -1303,22 +1303,51 @@ export default function Home() {
   // Priority: server-side Gemini (Study tab) → active cloud provider → local engine.
   const generateStudyText = async (prompt: string): Promise<string> => {
     // 1️⃣ Built-in Gemini on the server (key never leaves the server).
-    try {
-      const res = await fetch("/api/study", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, temperature: 0.4 }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.text) return data.text as string;
-      } else if (res.status !== 503) {
-        const err = await res.json().catch(() => ({}));
-        addLog("warn", "Study Gemini request failed", err?.error || `HTTP ${res.status}`);
+    // Google sheds load with transient 503s, so retry a couple of times
+    // before falling back to the active cloud provider.
+    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let notConfigured = false;
+    for (let attempt = 1; attempt <= 3 && !notConfigured; attempt++) {
+      try {
+        const res = await fetch("/api/study", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, temperature: 0.4 }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.text) return data.text as string;
+        } else {
+          const err = await res.json().catch(() => ({}));
+          const msg = String(err?.error || `HTTP ${res.status}`);
+          // 503 with "not configured" = no server key → fall through at once.
+          if (res.status === 503 && /not configured/i.test(msg)) {
+            notConfigured = true;
+          } else if (res.status === 429) {
+            // The server already retried with long backoff — a quota error
+            // won't clear in seconds. Fall through to the cloud provider
+            // (it may be a different one) instead of hammering Gemini.
+            addLog("warn", "Study Gemini rate-limited", msg.slice(0, 200));
+            break;
+          } else if (attempt < 3) {
+            addLog(
+              "warn",
+              `Study Gemini attempt ${attempt} failed, retrying`,
+              `${res.status}: ${msg.slice(0, 200)}`,
+            );
+            await delay(1200 * attempt);
+          } else {
+            addLog("warn", "Study Gemini request failed", `${res.status}: ${msg.slice(0, 200)}`);
+          }
+        }
+      } catch (e: any) {
+        if (attempt < 3) {
+          addLog("warn", `Study Gemini attempt ${attempt} unreachable, retrying`, e?.stack || String(e));
+          await delay(1200 * attempt);
+        } else {
+          addLog("warn", "Study Gemini unreachable", e?.stack || String(e));
+        }
       }
-      // 503 = Gemini not configured on the server → fall through.
-    } catch (e: any) {
-      addLog("warn", "Study Gemini unreachable", e?.stack || String(e));
     }
 
     // 2️⃣ Active cloud provider.
@@ -2396,11 +2425,14 @@ export default function Home() {
               className={`flex items-end gap-2 p-2 bg-[#2F2F2F] border rounded-3xl shadow-lg transition-colors ${engineRef.current ? "border-white/10 focus-within:border-gray-500" : "border-white/5 opacity-60"}`}
             >
               <input
+                id="chat-image-upload"
+                name="chat-image-upload"
                 type="file"
                 accept="image/*"
                 ref={fileInputRef}
                 onChange={handleImageUpload}
                 className="hidden"
+                aria-label="Upload an image"
                 disabled={
                   !engineRef.current && !(useCloudApi && activeApiConfig)
                 }
@@ -2416,6 +2448,8 @@ export default function Home() {
               </button>
 
               <textarea
+                id="chat-message-input"
+                name="chat-message-input"
                 ref={textareaRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}

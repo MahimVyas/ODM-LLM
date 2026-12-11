@@ -148,7 +148,7 @@ export async function geminiGenerate(opts: {
     buildRequestBody(opts.messages, opts.image, opts.temperature, opts.maxOutputTokens),
   );
 
-  const MAX_ATTEMPTS = 3;
+  const MAX_ATTEMPTS = 4;
   let lastError: Error | null = null;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -168,8 +168,13 @@ export async function geminiGenerate(opts: {
         const err = safeUpstreamError(response.status, raw);
         if (!isRetryable(response.status) || attempt === MAX_ATTEMPTS) throw err;
         lastError = err;
-        // Exponential backoff: 1s, 2s (+ jitter).
-        await sleep(1000 * 2 ** (attempt - 1) + Math.random() * 400, opts.signal);
+        // Backoff: rate limits wait out the quota window (8-12s), other
+        // transient errors use exponential backoff + jitter (1s, 2s, 4s).
+        const waitMs =
+          response.status === 429
+            ? 8000 + Math.random() * 4000
+            : 1000 * 2 ** (attempt - 1) + Math.random() * 400;
+        await sleep(waitMs, opts.signal);
         continue;
       }
 

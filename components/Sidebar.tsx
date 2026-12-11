@@ -547,8 +547,10 @@ const Sidebar = memo(function Sidebar({
 
             <div className="space-y-4">
               <div>
-                <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 block">Name</label>
+                <label htmlFor="feedback-name" className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 block">Name</label>
                 <input
+                  id="feedback-name"
+                  name="feedback-name"
                   type="text"
                   required
                   value={feedbackName}
@@ -559,8 +561,10 @@ const Sidebar = memo(function Sidebar({
               </div>
               
               <div>
-                <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 block">Email</label>
+                <label htmlFor="feedback-email" className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 block">Email</label>
                 <input
+                  id="feedback-email"
+                  name="feedback-email"
                   type="email"
                   required
                   value={feedbackEmail}
@@ -572,7 +576,7 @@ const Sidebar = memo(function Sidebar({
 
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider block">Feedback</label>
+                  <label htmlFor="feedback-message" className="text-xs font-semibold text-gray-400 uppercase tracking-wider block">Feedback</label>
                   <span className={cn(
                     "text-[10px] font-mono font-medium px-2 py-0.5 rounded-full border",
                     wordCount > 500 
@@ -583,6 +587,8 @@ const Sidebar = memo(function Sidebar({
                   </span>
                 </div>
                 <textarea
+                  id="feedback-message"
+                  name="feedback-message"
                   required
                   rows={6}
                   value={feedbackText}
