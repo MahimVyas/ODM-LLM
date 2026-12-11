@@ -109,8 +109,28 @@ function safeUpstreamError(status: number, raw: string): Error {
   return new Error(`Gemini error ${status}: ${message.slice(0, 400)}`);
 }
 
+/** Errors worth retrying: rate limits, overload and other transient 5xx. */
+function isRetryable(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(new Error("Aborted"));
+      },
+      { once: true },
+    );
+  });
+
 /**
  * One-shot (non-streaming) Gemini generation. Returns the assistant text.
+ * Retries transient failures (429/5xx — e.g. Google's "high demand" 503)
+ * up to 3 attempts with exponential backoff before throwing.
  * Throws an Error with a human-readable message on failure.
  */
 export async function geminiGenerate(opts: {
@@ -124,27 +144,60 @@ export async function geminiGenerate(opts: {
   if (!apiKey) throw new Error("Gemini is not configured on this server.");
 
   const url = `${GEMINI_BASE}/v1beta/models/${modelName(getGeminiModel())}:generateContent`;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
-    },
-    body: JSON.stringify(
-      buildRequestBody(opts.messages, opts.image, opts.temperature, opts.maxOutputTokens),
-    ),
-    signal: opts.signal,
-  });
+  const body = JSON.stringify(
+    buildRequestBody(opts.messages, opts.image, opts.temperature, opts.maxOutputTokens),
+  );
 
-  const raw = await response.text();
-  if (!response.ok) throw safeUpstreamError(response.status, raw);
+  const MAX_ATTEMPTS = 3;
+  let lastError: Error | null = null;
 
-  let data: any;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    throw new Error("Gemini returned an unreadable response.");
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body,
+        signal: opts.signal,
+      });
+
+      const raw = await response.text();
+      if (!response.ok) {
+        const err = safeUpstreamError(response.status, raw);
+        if (!isRetryable(response.status) || attempt === MAX_ATTEMPTS) throw err;
+        lastError = err;
+        // Exponential backoff: 1s, 2s (+ jitter).
+        await sleep(1000 * 2 ** (attempt - 1) + Math.random() * 400, opts.signal);
+        continue;
+      }
+
+      let data: any;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new Error("Gemini returned an unreadable response.");
+      }
+      return finalizeGenerate(data);
+    } catch (e: any) {
+      // Network blip or abort: aborts propagate, network errors retry.
+      if (opts.signal?.aborted) throw e;
+      if (e?.name === "AbortError") throw e;
+      const msg = String(e?.message || e);
+      if (attempt === MAX_ATTEMPTS || /Gemini is not configured|unreadable/.test(msg)) {
+        throw e;
+      }
+      lastError = e;
+      await sleep(1000 * 2 ** (attempt - 1) + Math.random() * 400, opts.signal);
+    }
   }
+
+  throw lastError || new Error("Gemini request failed.");
+}
+
+/** Extract the assistant text from a successful generateContent payload. */
+function finalizeGenerate(data: any): string {
 
   const text = extractGeminiText(data);
   if (!text) {

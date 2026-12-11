@@ -18,16 +18,44 @@ import {
   Play,
   History,
   ClipboardCheck,
+  MessageSquare,
+  Send,
+  Network,
+  RotateCw,
 } from "lucide-react";
-import { db, type StudyTest, type StudyQuestion } from "@/lib/db";
+import { db, type StudyTest, type StudyQuestion, type StudyChatMessage } from "@/lib/db";
 import { notify, confirmDialog, addLog } from "@/lib/feedback";
 import { extractTextFromFile } from "@/lib/file-parsers";
+import MermaidDiagram from "@/components/MermaidDiagram";
 
 function extractJson(raw: string): any {
   const start = raw.indexOf("[");
   const end = raw.lastIndexOf("]");
   if (start === -1 || end === -1 || end <= start) throw new Error("No JSON array found in response");
   return JSON.parse(raw.slice(start, end + 1));
+}
+
+/** Map upstream failures to a friendly, centred-toast message. */
+function friendlyError(err: any): string {
+  const msg = String(err?.message || err || "Unknown error");
+  if (/503|high demand|overloaded/i.test(msg))
+    return "The AI is under high demand right now — please try again in a few seconds.";
+  if (/429|rate limit/i.test(msg)) return "Too many requests — wait a moment and try again.";
+  if (/401|403|API key|not configured/i.test(msg))
+    return "Gemini is not configured. Add GEMINI_API_KEY to .env.local on the server.";
+  if (/network|fetch|ECONN/i.test(msg)) return "Network error — check your connection and retry.";
+  return msg.length > 160 ? `${msg.slice(0, 160)}…` : msg;
+}
+
+/** Pull Mermaid source out of a model reply (```mermaid fence or bare graph). */
+function extractMermaid(raw: string): string {
+  const fenced = raw.match(/```(?:mermaid)?\s*\n([\s\S]*?)```/i);
+  if (fenced?.[1]) return fenced[1].trim();
+  const match = raw.match(
+    /(?:^|\n)\s*((?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph)\b[\s\S]*)/i,
+  );
+  if (match?.[1]) return match[1].trim();
+  throw new Error("No diagram code found in the response.");
 }
 
 export default function StudyView({
@@ -41,7 +69,7 @@ export default function StudyView({
   generate: (prompt: string) => Promise<string>;
   extractImageText?: (file: File) => Promise<string>;
 }) {
-  const [activeTab, setActiveTab] = useState<"library" | "tests">("library");
+  const [activeTab, setActiveTab] = useState<"library" | "tests" | "chat">("library");
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState("");
   const [newFolderSubject, setNewFolderSubject] = useState("");
@@ -52,7 +80,17 @@ export default function StudyView({
   const [answers, setAnswers] = useState<number[]>([]);
   const [reviewTest, setReviewTest] = useState<StudyTest | null>(null);
   const [geminiModel, setGeminiModel] = useState<string | null>(null);
+  // 💬 Chat in the Folder
+  const [chatScope, setChatScope] = useState<"folder" | "library">("folder");
+  const [chatInput, setChatInput] = useState("");
+  const [isChatting, setIsChatting] = useState(false);
+  // 🗺️ Visualise
+  const [visOpen, setVisOpen] = useState(false);
+  const [visTopic, setVisTopic] = useState("");
+  const [visCode, setVisCode] = useState<string | null>(null);
+  const [isVisualising, setIsVisualising] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
   // ☁️ Ask the server which engine powers Study (status only, no key).
   useEffect(() => {
@@ -106,6 +144,36 @@ export default function StudyView({
         .trim(),
     [files],
   );
+
+  // 📚 Material for the whole library (every folder) — powers library-wide chat.
+  const libraryMaterial = useLiveQuery(
+    async () => {
+      const all = await db.studyFiles.toArray();
+      return all
+        .map((f) => `# ${f.name}\n${f.text}`)
+        .join("\n\n")
+        .trim();
+    },
+    [],
+    "",
+  );
+
+  // 💬 Active chat scope: the selected folder, or "library" for everything.
+  const chatScopeId =
+    chatScope === "folder" && selectedFolderId ? selectedFolderId : "library";
+
+  const chatRecord = useLiveQuery(
+    () => db.studyChats.get(chatScopeId),
+    [chatScopeId],
+    undefined,
+  );
+  const chatMessages: StudyChatMessage[] = chatRecord?.messages ?? [];
+
+  // Keep the newest message in view.
+  useEffect(() => {
+    if (activeTab !== "chat" || !open) return;
+    chatEndRef.current?.scrollIntoView({ block: "end" });
+  }, [chatMessages.length, activeTab, open]);
 
   if (!open) return null;
 
@@ -205,6 +273,126 @@ export default function StudyView({
     }
   };
 
+  // ---------------- Chat in the Folder ----------------
+  const scopeMaterial = chatScopeId === "library" ? libraryMaterial : material;
+  const scopeLabel =
+    chatScopeId === "library"
+      ? "the whole library"
+      : selectedFolder?.name || "this folder";
+
+  const openChat = (scope: "folder" | "library") => {
+    setChatScope(scope);
+    setActiveTab("chat");
+  };
+
+  const saveChat = async (messages: StudyChatMessage[]) => {
+    await db.studyChats.put({
+      scope: chatScopeId,
+      messages,
+      updatedAt: Date.now(),
+    });
+  };
+
+  const handleSendChat = async () => {
+    const question = chatInput.trim();
+    if (!question || isChatting) return;
+    if (!scopeMaterial) {
+      notify(
+        chatScopeId === "library"
+          ? "Upload some documents to your library first."
+          : "Upload some documents to this folder first.",
+        "warn",
+      );
+      return;
+    }
+    setChatInput("");
+    setIsChatting(true);
+    const history = [...chatMessages];
+    const withUser: StudyChatMessage[] = [
+      ...history,
+      { role: "user", content: question, at: Date.now() },
+    ];
+    try {
+      await saveChat(withUser);
+
+      const transcript = history
+        .slice(-6)
+        .map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${m.content}`)
+        .join("\n");
+
+      const prompt = `You are a friendly study tutor chatting with a student about their study material.
+Answer ONLY from the MATERIAL when it covers the topic; otherwise answer briefly from general knowledge and say so.
+Keep answers clear and concise, using short paragraphs or bullet points.
+
+MATERIAL (${scopeLabel}):
+${scopeMaterial.slice(0, 8000)}
+
+${transcript ? `CONVERSATION SO FAR:\n${transcript}\n\n` : ""}Student: ${question}
+Tutor:`;
+
+      const reply = (await generate(prompt)).trim();
+      const withReply: StudyChatMessage[] = [
+        ...withUser,
+        { role: "assistant", content: reply, at: Date.now() },
+      ];
+      await saveChat(withReply);
+    } catch (err: any) {
+      addLog("error", "Study chat failed", err?.stack || String(err));
+      // Persist the user's message so it isn't lost on failure.
+      await saveChat(withUser).catch(() => {});
+      notify(friendlyError(err), "error");
+    } finally {
+      setIsChatting(false);
+    }
+  };
+
+  const handleClearChat = async () => {
+    const ok = await confirmDialog("Clear this chat history?", {
+      confirmLabel: "Clear",
+      danger: true,
+    });
+    if (!ok) return;
+    await db.studyChats.delete(chatScopeId);
+    notify("Chat cleared.", "success");
+  };
+
+  // ---------------- Visualise ----------------
+  const openVisualiser = (topic?: string) => {
+    setVisTopic(topic ?? "");
+    setVisCode(null);
+    setVisOpen(true);
+  };
+
+  const handleVisualise = async () => {
+    const source = selectedFolderId ? material : libraryMaterial;
+    if (!source) {
+      notify("Upload some documents first.", "warn");
+      return;
+    }
+    const topic = visTopic.trim();
+    setIsVisualising(true);
+    try {
+      const prompt = `You are a study assistant. Create ONE Mermaid diagram that visualises ${topic ? `the topic "${topic}"` : "the whole subject"} from the MATERIAL below.
+
+Rules:
+- Return ONLY Mermaid code inside a \`\`\`mermaid fence, no prose.
+- Use "flowchart TD" for concept/block diagrams (or another Mermaid type if it fits better, e.g. sequenceDiagram, mindmap, erDiagram).
+- Keep it readable: 8-20 nodes, short labels, group related ideas.
+
+MATERIAL:
+${source.slice(0, 8000)}`;
+
+      const raw = await generate(prompt);
+      setVisCode(extractMermaid(raw));
+      notify("Diagram generated.", "success");
+    } catch (err: any) {
+      addLog("error", "Failed to generate diagram", err?.stack || String(err));
+      notify(friendlyError(err), "error");
+    } finally {
+      setIsVisualising(false);
+    }
+  };
+
   // ---------------- Tests ----------------
   const handleGenerateTest = async () => {
     if (!selectedFolderId) {
@@ -257,7 +445,7 @@ ${material.slice(0, 8000)}`;
       notify("Test generated. Good luck!", "success");
     } catch (err: any) {
       addLog("error", "Failed to generate test", err?.stack || String(err));
-      notify(`Failed to generate test: ${err?.message || err}`, "error");
+      notify(friendlyError(err), "error");
     } finally {
       setIsGenerating(false);
     }
@@ -373,6 +561,17 @@ ${material.slice(0, 8000)}`;
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
+                    setSelectedFolderId(folder.id);
+                    openChat("folder");
+                  }}
+                  className="opacity-0 group-hover:opacity-100 p-1 hover:text-sky-400 transition-opacity"
+                  title="Chat in this folder"
+                >
+                  <MessageSquare size={13} />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
                     handleDeleteFolder(folder.id);
                   }}
                   className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-400 transition-opacity"
@@ -412,6 +611,15 @@ ${material.slice(0, 8000)}`;
                   className="hidden"
                   accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.html,.htm,.yaml,.yml,.ini,.srt,.py,.js,.ts,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.epub,.rtf,.zip,image/*,text/*"
                 />
+                <button
+                  onClick={() => openVisualiser()}
+                  disabled={!material}
+                  className="flex items-center gap-2 px-3 py-2 bg-sky-500/10 border border-sky-500/20 text-sky-400 hover:bg-sky-500/20 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Visualise this folder's topic as a diagram"
+                >
+                  <Network size={14} />
+                  Visualise
+                </button>
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isUploading}
@@ -454,6 +662,149 @@ ${material.slice(0, 8000)}`;
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+
+  // ---------------- Chat in the Folder ----------------
+  const renderChat = () => (
+    <div className="flex-1 flex flex-col min-h-0">
+      {/* Chat toolbar */}
+      <div className="p-3 border-b border-white/5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex bg-[#212121] rounded-lg p-1 shrink-0">
+            <button
+              onClick={() => setChatScope("folder")}
+              disabled={!selectedFolderId}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors disabled:opacity-40 ${
+                chatScope === "folder"
+                  ? "bg-[#2F2F2F] text-white"
+                  : "text-gray-400 hover:text-white"
+              }`}
+              title={selectedFolderId ? "Chat about this folder only" : "Select a folder first"}
+            >
+              <Folder size={12} className="inline mr-1.5 -mt-0.5" />
+              {selectedFolder ? selectedFolder.name : "Folder"}
+            </button>
+            <button
+              onClick={() => setChatScope("library")}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                chatScope === "library"
+                  ? "bg-[#2F2F2F] text-white"
+                  : "text-gray-400 hover:text-white"
+              }`}
+              title="Chat across every folder"
+            >
+              <BookOpen size={12} className="inline mr-1.5 -mt-0.5" />
+              Library
+            </button>
+          </div>
+          <p className="text-[11px] text-gray-500 truncate hidden md:block">
+            Learning through {scopeLabel}
+            {scopeMaterial
+              ? ` · ${scopeMaterial.length.toLocaleString()} chars of material`
+              : " · no documents yet"}
+          </p>
+        </div>
+        <div className="flex gap-2 shrink-0">
+          <button
+            onClick={() => openVisualiser()}
+            disabled={!scopeMaterial}
+            className="flex items-center gap-2 px-3 py-2 bg-sky-500/10 border border-sky-500/20 text-sky-400 hover:bg-sky-500/20 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Visualise this topic as a diagram"
+          >
+            <Network size={14} />
+            <span className="hidden sm:inline">Visualise</span>
+          </button>
+          <button
+            onClick={handleClearChat}
+            disabled={!chatMessages.length}
+            className="flex items-center gap-2 px-3 py-2 bg-[#2a2a2a] text-gray-400 hover:text-red-400 rounded-lg text-xs font-semibold transition-colors disabled:opacity-40"
+            title="Clear chat history"
+          >
+            <Trash2 size={14} />
+            <span className="hidden sm:inline">Clear</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {chatMessages.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center text-center text-gray-600">
+            <MessageSquare size={30} className="mb-3" />
+            <p className="text-sm font-semibold uppercase tracking-wider">
+              Chat in {chatScope === "folder" ? "this folder" : "the library"}
+            </p>
+            <p className="text-[11px] mt-1 max-w-sm">
+              Ask questions, request summaries or get explanations — answers come from{" "}
+              {scopeLabel}.
+            </p>
+          </div>
+        ) : (
+          <>
+            {chatMessages.map((m, i) => (
+              <div
+                key={`${m.at}_${i}`}
+                className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+              >
+                <div
+                  className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                    m.role === "user"
+                      ? "bg-emerald-500 text-gray-900 rounded-br-md"
+                      : "bg-[#1f1f1f] border border-white/5 text-gray-200 rounded-bl-md"
+                  }`}
+                >
+                  {m.content}
+                </div>
+              </div>
+            ))}
+            {isChatting && (
+              <div className="flex justify-start">
+                <div className="px-4 py-3 bg-[#1f1f1f] border border-white/5 rounded-2xl rounded-bl-md flex items-center gap-2 text-gray-500 text-xs">
+                  <Loader2 size={13} className="animate-spin" />
+                  Thinking…
+                </div>
+              </div>
+            )}
+          </>
+        )}
+        <div ref={chatEndRef} />
+      </div>
+
+      {/* Composer */}
+      <div className="p-3 border-t border-white/5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSendChat();
+          }}
+          className="flex gap-2"
+        >
+          <input
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            placeholder={
+              scopeMaterial
+                ? `Ask anything about ${chatScope === "folder" ? selectedFolder?.name || "this folder" : "your library"}…`
+                : "Upload documents first, then ask anything…"
+            }
+            disabled={isChatting}
+            className="flex-1 bg-[#0a0a0a] border border-white/10 rounded-xl px-4 py-3 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-emerald-500/50 disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={isChatting || !chatInput.trim()}
+            className="px-4 py-3 bg-emerald-500 hover:bg-emerald-400 text-gray-900 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            aria-label="Send message"
+          >
+            {isChatting ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Send size={16} />
+            )}
+          </button>
+        </form>
       </div>
     </div>
   );
@@ -657,6 +1008,14 @@ ${material.slice(0, 8000)}`;
             >
               Tests
             </button>
+            <button
+              onClick={() => setActiveTab("chat")}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                activeTab === "chat" ? "bg-[#2F2F2F] text-white" : "text-gray-400 hover:text-white"
+              }`}
+            >
+              Chat
+            </button>
           </div>
           <button
             onClick={onClose}
@@ -669,8 +1028,77 @@ ${material.slice(0, 8000)}`;
       </div>
 
       <div className="flex-1 flex min-h-0">
-        {activeTab === "library" ? renderLibrary() : renderTests()}
+        {activeTab === "library" && renderLibrary()}
+        {activeTab === "tests" && renderTests()}
+        {activeTab === "chat" && renderChat()}
       </div>
+
+      {/* 🗺️ Visualise overlay */}
+      {visOpen && (
+        <div className="absolute inset-0 z-10 bg-black/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl max-h-[85%] bg-[#1A1A1A] border border-white/10 rounded-2xl flex flex-col overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between p-4 border-b border-white/10 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2 bg-sky-500/10 text-sky-400 rounded-xl border border-sky-500/20">
+                  <Network size={16} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-white">Visualise</h3>
+                  <p className="text-[11px] text-gray-500 truncate">
+                    Block diagram of{" "}
+                    {selectedFolderId ? selectedFolder?.name : "your library"}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setVisOpen(false)}
+                className="p-2 text-gray-400 hover:text-white hover:bg-[#2F2F2F] rounded-full transition-colors"
+                aria-label="Close visualiser"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-white/10 flex gap-2 shrink-0">
+              <input
+                value={visTopic}
+                onChange={(e) => setVisTopic(e.target.value)}
+                placeholder="Optional: a specific topic or sub-topic (leave empty for the whole subject)"
+                className="flex-1 bg-[#0a0a0a] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-sky-500/50"
+              />
+              <button
+                onClick={handleVisualise}
+                disabled={isVisualising}
+                className="shrink-0 flex items-center gap-2 px-4 py-2.5 bg-sky-500 hover:bg-sky-400 text-gray-900 rounded-xl text-sm font-bold transition-colors disabled:opacity-50"
+              >
+                {isVisualising ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <RotateCw size={15} />
+                )}
+                {isVisualising ? "Drawing…" : visCode ? "Redraw" : "Draw"}
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              {visCode ? (
+                <MermaidDiagram code={visCode} />
+              ) : (
+                <div className="h-full min-h-[240px] flex flex-col items-center justify-center text-center text-gray-600">
+                  <Network size={30} className="mb-3" />
+                  <p className="text-sm font-semibold uppercase tracking-wider">
+                    Turn your notes into a diagram
+                  </p>
+                  <p className="text-[11px] mt-1 max-w-md">
+                    Generates a block / concept diagram (or sequence, mind map — whatever fits)
+                    from this folder&apos;s documents. Type a topic above to focus on one part.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

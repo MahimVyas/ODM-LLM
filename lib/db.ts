@@ -82,6 +82,24 @@ export interface StudyTest {
   completedAt?: number;
 }
 
+/** One message inside a Study chat (folder or whole-library scope). */
+export interface StudyChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  at: number;
+}
+
+/**
+ * 📚 Study "Chat in the Folder" transcript.
+ * `scope` is the primary key: a folder id for a single folder, or "library"
+ * for a chat across every folder.
+ */
+export interface StudyChat {
+  scope: string; // folder id | "library"
+  messages: StudyChatMessage[];
+  updatedAt: number;
+}
+
 const db = new Dexie('EdgeVisionDatabase') as Dexie & {
   chats: EntityTable<ChatSession, 'id'>;
   messages: EntityTable<Message, 'id'>;
@@ -89,6 +107,7 @@ const db = new Dexie('EdgeVisionDatabase') as Dexie & {
   studyFolders: EntityTable<StudyFolder, 'id'>;
   studyFiles: EntityTable<StudyFile, 'id'>;
   studyTests: EntityTable<StudyTest, 'id'>;
+  studyChats: EntityTable<StudyChat, 'scope'>;
 };
 
 db.version(1).stores({
@@ -104,6 +123,16 @@ db.version(2).stores({
   studyFolders: 'id, updatedAt',
   studyFiles: 'id, folderId, createdAt',
   studyTests: 'id, folderId, createdAt',
+});
+
+db.version(3).stores({
+  chats: 'id, updatedAt',
+  messages: '++id, chatId',
+  apiConfigs: 'id, isActive, createdAt',
+  studyFolders: 'id, updatedAt',
+  studyFiles: 'id, folderId, createdAt',
+  studyTests: 'id, folderId, createdAt',
+  studyChats: 'scope, updatedAt',
 });
 
 export { db };
